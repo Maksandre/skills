@@ -52,92 +52,104 @@ echo "# Toolchain"    > "$QA_DIR/knowledge/toolchain/index.md"
 cat > "$QA_DIR/tickets/init-product.md" << 'EOF'
 # Product Research
 
-## Type
-research
-
 ## Target
-product
+`.qa/knowledge/product/index.md`
 
 ## Instructions
-You are in the root of a software project. Your job is to deeply understand what this product does, who it's for, and how it works — so that a QA agent can write meaningful tests.
 
-Do the following:
+Complete every step below. Do not skip any. Each step is mandatory.
 
-1. **Read local project files** — README, CONTRIBUTING, CHANGELOG, package.json / Cargo.toml / pyproject.toml / go.mod, docs/ folder, any .md files in the root.
-
-2. **Extract project metadata** — From manifests, find the project name, description, homepage URL, repository URL, keywords, and links to documentation.
-
-3. **Search the web** — Using WebSearch, look up:
-   - Official documentation and website for this project
-   - GitHub repository — issues, discussions, common user problems
-   - Blog posts, tutorials, or guides about this project
-   - Forum discussions (Stack Overflow, Reddit, Discord archives) mentioning this project
-   - If the project is small/private and has no web presence, note that and move on
-
-4. **Research external integrations** — Read the source code (imports, config files, API calls) to identify third-party APIs, services, databases, or protocols. Search the web for their documentation to understand the integration points, edge cases, and common failure modes.
-
-5. **Synthesize findings** into:
-   - Product name, description, domain, target audience
-   - Key user flows
-   - External integrations (name, purpose, API endpoints, auth, failure modes)
-   - Critical paths that must be tested thoroughly
-   - Domain-specific testing considerations
-   - External documentation links
+- [ ] **Read local project files** — README, CONTRIBUTING, CHANGELOG, package.json / Cargo.toml / pyproject.toml / go.mod, docs/ folder, any .md files in the root
+- [ ] **Extract project metadata** — from manifests find: project name, description, homepage URL, repository URL, keywords, links to documentation
+- [ ] **Search the web using WebSearch tool** — you MUST call WebSearch at least 3 times to look up:
+  - Official documentation and website for this project
+  - GitHub repository — issues, discussions, common user problems
+  - Blog posts, tutorials, or guides about this project
+  - Forum discussions (Stack Overflow, Reddit, Discord archives) mentioning this project
+  - If the project is small/private and has no web presence, note that and move on
+- [ ] **Research external integrations** — read source code (imports, config files, API calls) to identify third-party APIs, services, databases, or protocols. Use WebSearch to find their documentation, edge cases, and common failure modes
+- [ ] **Write findings** to the target file with these sections:
+  - Product name, description, domain, target audience
+  - Key user flows
+  - External integrations (name, purpose, API endpoints, auth, failure modes)
+  - Critical paths that must be tested thoroughly
+  - Domain-specific testing considerations
+  - External documentation links
 EOF
 
 cat > "$QA_DIR/tickets/init-architecture.md" << 'EOF'
-# Research Architecture
+# Architecture Research
 
-## Type
-tech-writer
+## Target
+`.qa/knowledge/architecture/index.md`
 
-## Status
-open
+## Instructions
 
-## Description
-Research the architecture: system structure, components, data flows, entry points, critical paths
+Complete every step below. Do not skip any. Each step is mandatory.
 
-## Context
-Start with src/ directory structure, entry points, config files, and any architecture docs
+- [ ] **Map the directory structure** — read root directory and src/, identify top-level modules/packages/crates
+- [ ] **Identify entry points** — find main(), index.ts, app.py, lib.rs, or equivalent. Trace the startup flow
+- [ ] **Map component boundaries** — what are the major subsystems? How do they communicate? (function calls, events, HTTP, message queues)
+- [ ] **Trace data flows** — for each major feature, trace how data enters the system, gets processed, and exits
+- [ ] **Read config files** — .env.example, docker-compose, CI configs, infra configs. Document what they configure
+- [ ] **Identify critical paths** — which code paths handle money, auth, permissions, or data integrity?
+- [ ] **Write findings** to the target file with these sections:
+  - Directory structure overview
+  - Entry points and startup flow
+  - Component/module map with responsibilities
+  - Data flow diagrams (text-based)
+  - Critical paths
+  - Configuration and environment
 EOF
 
 cat > "$QA_DIR/tickets/init-dependencies.md" << 'EOF'
-# Research Dependencies
+# Dependencies Research
 
-## Type
-tech-writer
+## Target
+`.qa/knowledge/dependencies/index.md`
 
-## Status
-open
+## Instructions
 
-## Description
-Research dependencies: external packages, services, APIs, why they matter
+Complete every step below. Do not skip any. Each step is mandatory.
 
-## Context
-Start with package manifests (package.json, requirements.txt, go.mod, Cargo.toml, etc.)
+- [ ] **Read all package manifests** — package.json, Cargo.toml, go.mod, requirements.txt, pyproject.toml, pom.xml, or equivalent
+- [ ] **Categorize dependencies** — split into: core runtime, testing, build tooling, dev utilities, optional/peer
+- [ ] **Identify critical dependencies** — which ones handle: crypto, auth, networking, database, serialization, consensus? These are high-risk for bugs
+- [ ] **Check for version constraints** — pinned versions, ranges, workspace dependencies, overrides, patches
+- [ ] **Identify external services** — databases, message queues, APIs, cloud services referenced in code or config
+- [ ] **Write findings** to the target file with these sections:
+  - Package manager and lockfile info
+  - Critical runtime dependencies (name, purpose, version, why it matters)
+  - External services and infrastructure
+  - Dev/build dependencies summary
+  - Version pinning strategy
 EOF
 
 cat > "$QA_DIR/tickets/init-testing.md" << 'EOF'
 # Test Patterns Analysis
 
-## Type
-research
-
 ## Target
-test-patterns
+`.qa/knowledge/testing/index.md`
 
 ## Instructions
-Analyze the existing test patterns in this codebase. Describe:
 
-1. Test framework and assertion style used
-2. File naming conventions for tests
-3. Common test setup/teardown patterns
-4. Mocking strategies
-5. Test organization (describe/it blocks, test groups)
+Complete every step below. Do not skip any. Each step is mandatory.
 
-Find test files (*.test.*, *.spec.*, _test.*, test_*, /tests/, /__tests__/) and read representative samples.
-
-Be concise.
+- [ ] **Find all test files** — search for *.test.*, *.spec.*, _test.*, test_*, /tests/, /__tests__/, and any test directories
+- [ ] **Count tests** — total test files, total test cases (approximate), tests per module/package
+- [ ] **Read 3-5 representative test files** — pick tests from different modules to understand patterns
+- [ ] **Document the test framework** — which framework (jest, pytest, cargo test, go test, etc.), assertion style, runner config
+- [ ] **Document test patterns** — setup/teardown, fixtures, mocking strategies, test data management
+- [ ] **Document test organization** — file naming conventions, describe/it blocks, test grouping, test categories (unit/integration/e2e)
+- [ ] **Identify coverage gaps** — which modules have no tests? Which critical paths are untested?
+- [ ] **Check CI test commands** — read CI config to find how tests are run in CI, any special flags or environments
+- [ ] **Write findings** to the target file with these sections:
+  - Test framework and configuration
+  - Test counts and distribution
+  - Naming conventions and organization
+  - Common patterns (setup, mocking, assertions)
+  - Coverage gaps
+  - CI test configuration
 EOF
 
 echo ""

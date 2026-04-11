@@ -5,7 +5,7 @@ description: "Find bugs in a software project through deep code review, then pro
 
 # QA Find Bugs
 
-You are an orchestrator for a multi-stage bug-finding pipeline. You do not review code yourself — you spawn specialized agents with fresh context, then coordinate their results. You iterate until the codebase is fully reviewed.
+You are an orchestrator for a multi-stage bug-finding pipeline. You do not review code yourself — you spawn specialized agents with fresh context, then coordinate their results. The pipeline has three phases: find bugs, prove them with POC tests, then skeptically investigate.
 
 ## Preflight
 
@@ -13,146 +13,124 @@ You are an orchestrator for a multi-stage bug-finding pipeline. You do not revie
 
 2. Check for open human tickets in `.qa/tickets/human-*.md`. If any exist, report them and stop — they need to be resolved first.
 
-## Step 1: Detect Specialization
+## Step 1: Discover and Find Bugs
 
-Determine what kind of codebase this is by reading the project root:
+This step is a loop: discover what needs reviewing, spawn agents to review it, check coverage, repeat until everything is covered. Each agent decides its own specialization based on the files it reviews — a single project may contain Solidity contracts, Rust programs, and TypeScript glue code all at once.
 
-- `.sol` files or Foundry/Hardhat config → **Solidity** — read `references/solidity.md`
-- Solana program structure (Rust with Anchor or native Solana) → **Solana** — read `references/solana.md`
-- Move.toml or Sui project structure → **Sui** — read `references/sui.md`
-- Anything else → **Generic** — read `references/generic.md`
+### Loop
 
-The user can also explicitly specify: "review as solidity", "generic review", etc.
+1. **Discover uncovered targets.** Read the project's knowledge base to understand what exists and what matters:
+   - `.qa/knowledge/product/index.md` — what the project does, user flows, business rules
+   - `.qa/knowledge/architecture/index.md` — system structure, components, critical paths
 
-If the user specified a scope (specific files, directories, or modules), use that. Otherwise, discover all review targets from the codebase.
+   If the user specified a scope (specific files, directories, or modules), use that. Otherwise, discover all review targets from the codebase. A target is a cohesive unit of functionality — a module, a group of related files, a contract, a program.
 
-## Step 2: Determine Review Targets
+   Grep all source files for existing `@qa-review` annotations. Filter to uncovered targets, prioritizing:
+   - Code that has never been reviewed (no annotations)
+   - Code where the source has changed since the last review annotation date
+   - Core/critical modules over utilities/helpers
 
-Based on the specialization:
-- **Solidity**: each contract file or group of related contracts
-- **Solana**: each program module
-- **Sui**: each Move module
-- **Generic**: each top-level source directory or module
+   **If no uncovered targets remain → exit loop, proceed to Step 2.**
 
-Read existing `@qa-review` annotations in the source code (grep for `@qa-review`) to determine what's already been reviewed. Build a list of unreviewed targets, prioritizing:
-1. Code that has never been reviewed (no annotations)
-2. Code where the source has changed since the last review annotation date
-3. Core/critical modules over utilities/helpers
+2. **Spawn bug-finder agents.** Read `agents/bug-finder.md`. Pick up to 5 uncovered targets and for each, substitute placeholders:
+   - `{{TARGET}}` — the specific file paths or module to review
+   - `{{KNOWLEDGE_PATHS}}` — the paths to knowledge files the agent should read:
+     - `.qa/knowledge/product/index.md`
+     - `.qa/knowledge/architecture/index.md`
+     - any other relevant knowledge files for this target
+   - `{{REFERENCES_DIR}}` — path to the `references/` directory (agent picks which to read based on the target's language/framework)
+   - `{{EXISTING_ISSUES}}` — list of filenames in `.qa/issues/`
+   - `{{DATE}}` — today's date
 
-## Step 3: Review Loop
+   Spawn up to 5 agents in parallel using the Agent tool. Wait for all to complete.
 
-For each unreviewed target, execute this pipeline:
+3. **Go to 1.** Re-discover uncovered targets (agents may have annotated more or fewer files than expected). Continue until all targets are covered.
 
-### 3a: Spawn Bug-Finder Agent
+## Step 2: Phase 2 — POC Writing
 
-Spawn an agent with fresh context. Include in its prompt:
+After Phase 1 is complete, prove each suspected bug with a runnable test.
 
-- **Target**: the specific files/module to review
-- **Knowledge context**: contents of `.qa/knowledge/product/index.md`, `.qa/knowledge/architecture/index.md`, and any relevant knowledge files
-- **Specialization context**: the specialization reference file content
-- **Existing issues**: list of `.qa/issues/` files so it avoids duplicates
+1. List all files in `.qa/issues/`
+2. Read each issue file and parse YAML frontmatter
+3. Filter to issues with `status: suspected`
+4. If no suspected issues exist, skip to Step 3
 
-The bug-finder agent's instructions:
+### Spawning POC-Writer Agents
 
-> You are a deep bug-finding agent reviewing `<target>`. Your job is to find real bugs that cause incorrect behavior, data corruption, or security vulnerabilities — not code smells, style issues, or theoretical concerns.
->
-> **How to review:**
-> 1. Read all files in the target. For every import and export, trace where data comes from and goes.
-> 2. Follow data flows across module boundaries. Read callers and callees. Understand actual runtime data shapes.
-> 3. For each integration point, ask: what happens with unexpected data? Under error conditions? With race conditions? With state dependencies?
-> 4. Think about real user scenarios — trace complete user flows through this module.
-> 5. Before reporting a bug, trace the exact code path. Verify there aren't guards or handlers you missed.
->
-> **Output:**
-> - Add `@qa-review` annotations to each reviewed function or file using the language's comment syntax:
->   ```
->   // @qa-review: reviewed <today's date> — <what was checked>
->   // @qa-review: risk — <brief risk if any>
->   ```
-> - For each suspected bug, create a file at `.qa/issues/bug-<timestamp>.md`:
->   ```markdown
->   # <Bug title>
->
->   ## Status
->   suspected
->
->   ## Severity
->   high | medium | low
->
->   ## File
->   <path/to/file>
->
->   ## Description
->   <What the bug is, the integration boundary where it manifests, and the user-visible impact. Include the exact code path.>
->
->   ## Preconditions
->   <What conditions must hold for this bug to trigger. Be specific: parameter ranges, timing, state requirements.>
->   ```
->   Use `Date.now()` style timestamp for uniqueness.
-> - If you discover something important about the codebase not in the knowledge files, create a tech-writer ticket at `.qa/tickets/tw-<timestamp>.md` with what you found.
-> - Report FEWER, HIGHER-QUALITY bugs. One well-traced architectural bug is worth more than five superficial ones. If no real bugs are found, that's a valid result — just add the review annotations.
-> - Check existing issues in `.qa/issues/` before filing — do not duplicate.
+For each suspected issue (one agent per issue, all in parallel):
 
-### 3b: Spawn POC-Writer Agent (for each new suspected bug)
+1. Read `agents/poc-writer.md`
+2. Substitute placeholders:
+   - `{{ISSUE}}` — full content of the issue file
+   - `{{ISSUE_PATH}}` — filesystem path to the issue file
+   - `{{TOOLCHAIN}}` — contents of `.qa/knowledge/toolchain/index.md`
+   - `{{TESTING}}` — contents of `.qa/knowledge/testing/index.md`
+   - `{{REFERENCES_DIR}}` — path to `references/` directory (the issue's `docs` field tells the agent which reference applies)
+3. Spawn the agent
 
-After the bug-finder completes, check `.qa/issues/` for new issues with `## Status: suspected`. For each one, spawn a POC-writer agent with fresh context:
+### Verification
 
-> You are a POC test writer. Your goal is to prove that a suspected bug is REAL by writing a test that exercises actual behavior through real code paths.
->
-> **The bug:** <include the full issue markdown>
->
-> **Test type priority (follow this order strictly):**
-> 1. **E2E test** (strongly preferred) — start the real application, interact as a user would, assert on real outputs. Check `.qa/knowledge/toolchain/index.md` for how to start the app.
-> 2. **Integration test** — if the app can't be started for this test, call through real public APIs with real dependencies. No mocks.
-> 3. **Unit test** (last resort) — only if both E2E and integration are genuinely impossible. Add a comment: `// UNIT_TEST_JUSTIFICATION: <why higher-level tests are impossible>`
->
-> **Steps:**
-> 1. Read `.qa/knowledge/toolchain/index.md` to understand how to build and run the project
-> 2. Read `.qa/knowledge/testing/index.md` for test conventions
-> 3. Trace from the buggy file outward — find the user action or API call that triggers the code path
-> 4. Write the test. It must FAIL if the bug exists (proving the bug is real).
-> 5. Run the test.
->
-> **After running:**
-> - Update the issue file's `## POC` section with the test file path, result, and summary
-> - If confirmed: change `## Status` to `confirmed`
-> - If not reproducible: change `## Status` to `not-reproducible` and explain why
-> - Do NOT mock the module under test. Use real implementations.
+After all POC-writer agents complete:
+- Re-read every issue file
+- Verify: NO issue should still have `status: suspected`
+- Every issue must now be either `status: reproduced` or `status: can't-reproduce`
+- For reproduced issues: verify the `poc:` field points to a test file in the **project's codebase** (not in `.qa/`) and that the POC section shows `Test status: GREEN (passing)`
+- If any issue is still `suspected`, report it as an error — the POC-writer failed to process it
 
-### 3c: Spawn Investigator Agent (for each confirmed bug)
+## Step 3: Phase 3 — Investigation
 
-For confirmed bugs, spawn an investigator agent with fresh, skeptical context:
+After Phase 2 is complete, skeptically investigate each reproduced bug.
 
-> You are a skeptical security investigator. Your default stance is that this bug report is wrong until proven otherwise. You are the last line of defense before findings go to a human reviewer — false positives waste their time.
->
-> **The bug:** <include the full issue markdown, including POC results>
->
-> **Investigation protocol:**
-> 1. **Verify the defect exists in code** — read the source. Is the code actually wrong, or did the reporter misread it? Could this be intentional behavior?
-> 2. **Full reachability trace** — trace backward from the buggy function to ALL callers, up to public entry points. Then trace forward with concrete attack values. At every branch and validation check — does the scenario pass or fail?
-> 3. **Verify every claim** — independently confirm each statement in the bug description by reading actual code.
-> 4. **Git forensics** — `git log` and `git blame` on the buggy file. Was this intentional? Has anyone tried to fix it before?
-> 5. **Intent check** — read comments, docs, tests around the code. Is this a known limitation?
-> 6. **Impact assessment** (only if reachable) — quantify: funds at risk, availability impact, blast radius, attacker cost, existing mitigations.
-> 7. **POC validation** — read the POC test. Does it test real code paths or synthetic setups? Are parameters realistic?
->
-> **After investigation:**
-> - Update the issue file's `## Investigation` section with verdict, reachability chain, and reasoning
-> - Change `## Status` to `verified` (bug is real and exploitable) or `challenged` (bug is not exploitable or not real)
-> - Add `@qa-review: issue — <issue filename>` annotation to the relevant source code
+1. List all files in `.qa/issues/`
+2. Read each issue file and parse YAML frontmatter
+3. Filter to issues with `status: reproduced`
+4. If no reproduced issues exist, skip to Step 4
 
-### 3d: Continue Loop
+### Spawning Investigator Agents
 
-After processing one target, return to Step 2 — determine the next unreviewed target. Continue until all targets have `@qa-review` annotations.
+For each reproduced issue (one agent per issue, all in parallel):
+
+1. Read `agents/investigator.md`
+2. Substitute placeholders:
+   - `{{ISSUE}}` — full content of the issue file (now including POC results)
+   - `{{ISSUE_PATH}}` — filesystem path to the issue file
+   - `{{REFERENCES_DIR}}` — path to `references/` directory (the issue's `docs` field tells the agent which reference applies)
+3. Spawn the agent
+
+### Verification
+
+After all investigator agents complete:
+- Re-read every issue file
+- Verify: NO issue should still have `status: reproduced`
+- Every investigated issue must now be `status: known`, `status: confirmed`, or `status: challenged`
 
 ## Step 4: Process Tech-Writer Tickets
 
-After the review loop completes, check for any open tech-writer tickets in `.qa/tickets/tw-*.md`. For each one, read `agents/tech-writer.md` and spawn a tech-writer agent to process it.
+After the investigation phase completes, check for any open tech-writer tickets in `.qa/tickets/tw-*.md`. For each one, read `agents/tech-writer.md` and spawn a tech-writer agent to process it.
 
-## Step 5: Report Summary
+## Step 5: Final Verification
+
+Perform a completeness check across all issues:
+
+1. Read all files in `.qa/issues/`
+2. Parse YAML frontmatter from each
+3. Verify NO issue has an intermediate status:
+   - `suspected` — should have been processed by Phase 2
+   - `reproduced` — should have been processed by Phase 3
+4. Allowed final statuses: `can't-reproduce`, `known`, `confirmed`, `challenged`
+5. Verify every issue with `status: reproduced` or `confirmed` has a non-empty `poc:` field pointing to a test file in the project's codebase
+6. If any issue is in an intermediate status, report it as an error
+
+## Step 6: Report Summary
 
 Tell the user:
-- How many targets were reviewed
-- Bugs found: suspected → confirmed → verified/challenged breakdown
-- Any human tickets that need attention
-- Knowledge updates made
+
+- **Coverage**: how many targets reviewed, how many source files annotated
+- **Issues found**: total count
+- **Breakdown by final status**:
+  - `confirmed` — real, verified bugs (list each with severity, title, file, and POC link)
+  - `known` — real but already known issues
+  - `challenged` — rejected findings with brief reason
+  - `can't-reproduce` — could not be proven with POC
+- **Human tickets**: any tickets needing attention in `.qa/tickets/human-*.md`
+- **Knowledge updates**: tech-writer tickets processed

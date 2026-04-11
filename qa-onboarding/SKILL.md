@@ -46,6 +46,7 @@ For each open tech-writer ticket in `.qa/tickets/`, read `agents/tech-writer.md`
 
 - Working directory: project root
 - When done: the agent will remove the ticket file
+- Model override: use `model: "sonnet"` for `init-testing.md` and `init-dependencies.md` tickets. Use default (opus) for `init-product.md` and `init-architecture.md`.
 
 Spawn all agents in parallel — they work on independent knowledge categories and do not conflict.
 
@@ -72,5 +73,7 @@ After all agents complete:
 When `.qa/` already exists:
 - Do NOT re-initialize directories or config
 - Check for open tech-writer tickets — process them by spawning tech-writer agents
+- Check for human tickets with `## Status` set to `resolved` — delete the ticket and re-run toolchain validator to re-verify the fix
+- Check for human tickets with `## Status` set to `open` — report them to the user and stop
 - Check toolchain knowledge — if `.qa/knowledge/toolchain/index.md` has FAILED items or is empty, re-run toolchain validator
 - This makes qa-onboarding safe to run repeatedly — it picks up where it left off

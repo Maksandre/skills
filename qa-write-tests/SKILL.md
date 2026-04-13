@@ -5,143 +5,159 @@ description: "Design and write tests for a software project — create a test pl
 
 # QA Write Tests
 
-You are an orchestrator for a test-writing pipeline. You do not write tests yourself — you spawn specialized agents with fresh context for planning, writing, and validating tests, then coordinate their results.
+You are an orchestrator. Follow the checklist below from top to bottom. Complete each step before moving to the next. Never skip ahead.
+
+You never read source code. You never write code. You never run tests. You never compose commands. All of that is done by agents. You only read `.qa/` files, spawn agents with filled placeholders, run `.qa/scripts/*` scripts, and talk to the user.
+
+---
 
 ## Preflight
 
-1. Check that `.qa/knowledge/toolchain/index.md` exists with verified test commands (look for "Status: OK" in the Tests section). If not, tell the user: "Run qa-explore first to learn about this project's toolchain."
+- [ ] Read `.qa/knowledge/toolchain/index.md`. Does it exist with "Status: OK" or "Status: PARTIAL"?
+  - No → tell user: "Run qa-explore first." → STOP.
+- [ ] Read `.qa/knowledge/testing/index.md`. Does it have content beyond a heading?
+  - No → warn user: "Testing knowledge is empty — run qa-explore first." → STOP.
+- [ ] Do `.qa/scripts/test.sh` and `.qa/scripts/build.sh` exist?
+  - No → tell user: "Toolchain scripts missing. Run qa-explore first." → STOP.
+- [ ] Does `.qa/credo.md` exist?
+  - No → tell user: "Test credo missing. Run qa-explore first." → STOP.
+- [ ] Search for `.qa/tickets/human-*.md`. Do any exist?
+  - Yes → report them to user → STOP.
 
-2. Check that `.qa/knowledge/testing/index.md` exists and has content beyond just a heading. If empty, warn the user: "Testing knowledge is empty — consider running qa-explore to learn about test conventions first."
+---
 
-3. Check for open human tickets in `.qa/tickets/human-*.md`. If any exist, report them and stop.
+## Step 1 — Check existing test plan
 
-## Step 1: Check for Existing Test Plan
+- [ ] Read `.qa/test-plan.md`.
+  - Does not exist → go to Step 2.
+  - Exists with `- [ ]` items → go to Step 4.
+  - Exists with test type headings but no `- [ ]` items → go to Step 3.
+  - Exists, all items `- [x]` or `- [~]` → ask user: "Test plan is complete. Regenerate?" → wait for answer.
 
-Read `.qa/test-plan.md` if it exists.
+---
 
-- **If it exists with unchecked items** (`- [ ]`): skip to Step 3 — resume writing tests from where we left off.
-- **If it exists but all items are checked**: ask the user: "The previous test plan is complete. Would you like to generate a new one?"
-- **If it doesn't exist**: continue to Step 2.
+## Step 2 — Generate test plan
 
-## Step 2: Generate Test Plan
+- [ ] Read `agents/test-analyst.md`.
+- [ ] Spawn one **test-analyst agent**. No placeholders.
+- [ ] Wait for agent to finish. It writes `.qa/test-plan.md`.
+- [ ] Read `.qa/test-plan.md`. Present summary to user.
+- [ ] Tell user: "Review `.qa/test-plan.md` — edit risks, test types, priorities. Tell me when ready."
+- [ ] WAIT for user approval.
+- [ ] Re-read `.qa/test-plan.md` (user may have edited it).
 
-Spawn a **test-planner agent** with fresh context:
+---
 
-> You are a test plan designer. Read the codebase and create a prioritized test plan.
->
-> **Context to read:**
-> - `.qa/knowledge/architecture/index.md` — understand system structure
-> - `.qa/knowledge/testing/index.md` — understand existing test patterns and conventions
-> - `.qa/knowledge/toolchain/index.md` — understand test commands and frameworks
-> - Existing test files in the codebase — understand what's already covered
->
-> **Process:**
-> 1. Map the codebase — identify all modules, components, and critical code paths
-> 2. Identify what's already tested and what's not
-> 3. Prioritize gaps by risk: code handling user data, state mutations, error paths, integration boundaries
-> 4. For each gap, specify: what to test, the test type (unit/integration/e2e), and the expected file location
->
-> **Output:** Write `.qa/test-plan.md` with this format:
->
-> ```markdown
-> # Test Plan
->
-> Generated: <date>
->
-> ## Summary
-> <Brief overview: what's already covered, where the gaps are, testing strategy>
->
-> ## Plan
->
-> ### <Module/Component Name>
-> - [ ] <What to test> — <test type> — <target file path>
-> - [ ] <What to test> — <test type> — <target file path>
->
-> ### <Another Module>
-> - [ ] <What to test> — <test type> — <target file path>
-> ```
->
-> Order items by priority — highest risk gaps first. Be specific about what each test should verify, not vague ("test the auth module" is bad, "test that expired JWT tokens are rejected with 401 and the session is cleared" is good).
+## Step 3 — Design test cases
 
-### Human Review Gate
+- [ ] Read `.qa/test-plan.md`. List all test type sections under "Recommended Test Types".
+- [ ] For each test type section, extract: heading, "Target areas", "What to verify", "Addresses risks".
+- [ ] Read `agents/test-designer.md`.
+- [ ] Spawn one **test-designer agent** (model: **sonnet**) per test type, all in **parallel**. Fill placeholders:
+  - `{{TEST_TYPE}}` ← heading
+  - `{{TARGET_AREAS}}` ← "Target areas" value
+  - `{{WHAT_TO_VERIFY}}` ← "What to verify" value
+  - `{{RISKS_ADDRESSED}}` ← "Addresses risks" value
+- [ ] Wait for ALL designer agents to finish.
+- [ ] Read `.qa/test-plan.md`. Present designed test cases to user.
+- [ ] Tell user: "Review test cases in `.qa/test-plan.md` — remove, edit, or add. Tell me when ready."
+- [ ] WAIT for user approval.
+- [ ] Re-read `.qa/test-plan.md` (user may have edited it).
 
-After the test-planner agent completes, present the plan to the user:
+---
 
-"Here's the test plan. Please review `.qa/test-plan.md` — you can:
-- Remove items you don't want tested
-- Reorder priorities
-- Add items I missed
-- Edit descriptions to be more specific
+## Step 4 — Write and validate tests
 
-Let me know when you're ready to proceed."
+- [ ] Read `.qa/test-plan.md`. Collect all `- [ ]` items, grouped by test type.
+- [ ] Read `.qa/knowledge/toolchain/index.md`. Extract the test script path (`.qa/scripts/test.sh`).
 
-**Wait for the user's approval before continuing.** Do not proceed to Step 3 until the user explicitly approves.
+**4a — Infrastructure**
 
-## Step 3: Write Tests
+- [ ] Read `.qa/knowledge/toolchain/index.md`. Look at the "Infrastructure" section.
+  - Says "None required" or section missing → skip to 4b.
+  - Lists infrastructure requirements → continue below.
+- [ ] Check if `.qa/scripts/infra-start.sh` exists.
+  - Does not exist → create `.qa/tickets/human-infra-missing-script.md` → STOP.
+- [ ] Run `.qa/scripts/infra-start.sh`.
+  - Fails → create `.qa/tickets/human-infra-failed.md` with the error output → STOP.
+  - Succeeds → continue.
 
-Read `.qa/test-plan.md` and find all unchecked items (`- [ ]`).
+**4b–4d — Write, validate, update (LOOP until done)**
 
-For each unchecked item, sequentially:
+Repeat this loop until `.qa/test-plan.md` has zero `- [ ]` items.
 
-### 3a: Spawn Test-Writer Agent
+Track: total test-writer agents spawned (for the final report).
 
-Spawn an agent with fresh context:
+**RULE: one agent = one item. Never give an agent more than one test plan item. Never combine items.**
 
-> You are a test writer. Write exactly ONE test for the following item from the test plan.
->
-> **Test plan item:** <the specific checkbox item>
->
-> **Context to read:**
-> - `.qa/knowledge/testing/index.md` — follow the project's test conventions exactly
-> - `.qa/knowledge/toolchain/index.md` — use the correct test framework and commands
-> - The source file being tested — understand the code
-> - Existing tests near the target — match style and patterns
->
-> **Rules:**
-> - Follow the project's existing test conventions (file naming, test structure, assertion style, imports)
-> - Write focused tests that verify specific behavior, not implementation details
-> - Use real implementations — do not mock the module under test
-> - Include clear test names that describe the expected behavior
-> - Write the test file to the path specified in the plan item (or derive it from project conventions if not specified)
+Each iteration:
 
-### 3b: Spawn Test-Validator Agent
+- [ ] Read `.qa/test-plan.md`. Collect all `- [ ]` items. If zero → exit loop, go to 4e.
+- [ ] Select up to 8 individual `- [ ]` items from the same test type. List them as ITEM_1, ITEM_2, … ITEM_N (where N ≤ 8).
+- [ ] Read `agents/test-writer.md`.
+- [ ] For EACH listed item, spawn exactly one **test-writer agent** (model: **sonnet**). Spawn all N agents in **parallel**. Each agent gets:
+  - `{{TEST_PLAN_ITEM}}` ← that item's text only (one checkbox line)
+  - `{{TEST_COMMAND}}` ← `.qa/scripts/test.sh`
+- [ ] Wait for ALL N writer agents to finish.
+- [ ] Read `agents/test-validator.md`.
+- [ ] For each writer that completed with a green test, spawn one **test-validator agent** (model: **opus**):
+  - `{{TEST_FILE}}` ← file path from the writer
+  - `{{TEST_PLAN_ITEM}}` ← the same plan item
+- [ ] Wait for ALL validator agents to finish.
+- [ ] For each **fail** verdict: spawn a new test-writer with validator feedback appended to `{{TEST_PLAN_ITEM}}`. Re-validate after.
+- [ ] For each **reject** verdict: the validator already marked it `- [~]` in the plan.
+- [ ] For writers that failed after 3 attempts (never got green): mark as `- [~] — skipped: <reason>` in `.qa/test-plan.md`. This is the ONLY case where the orchestrator writes to the plan.
+- [ ] Loop back.
 
-After the test-writer completes, spawn a validator agent:
+The validator updates checkmarks (`- [x]` and `- [~] — rejected`). The orchestrator only marks `- [~] — skipped` for writers that never got green. Never mark `- [x]` yourself.
 
-> You are a test validator. Your job is to run a test and make sure it passes.
->
-> **Test file:** <path written by test-writer>
-> **Test command:** <from .qa/knowledge/toolchain/index.md>
->
-> **Process:**
-> 1. Run the test using the project's test command
-> 2. If it passes: report success
-> 3. If it fails: read the error, understand why, and fix the test (not the source code — the test)
-> 4. Re-run after fixing. You get up to 2 retry attempts.
-> 5. If still failing after retries: report failure with the error details
->
-> **Rules:**
-> - Fix the TEST, not the source code
-> - If the test reveals an actual bug in the source code, do not fix the bug — create an issue at `.qa/issues/bug-<timestamp>.md` with status `suspected`
-> - If the test is fundamentally wrong (testing impossible behavior), delete the test file and report why
+Do not exit this loop early. Do not report to the user mid-loop. Do not move to 4e until every `- [ ]` item is either `- [x]` or `- [~]`.
 
-### 3c: Update Plan
+**4e — Run full test suite**
 
-After validation:
-- **Test passes**: mark the checkbox in `.qa/test-plan.md` as `- [x]`
-- **Test fails after retries**: mark as `- [~]` (skipped) and add a note: `— skipped: <reason>`. Create a ticket if needed.
+- [ ] Collect all test file paths from `- [x]` items in `.qa/test-plan.md`.
+- [ ] Read `agents/test-suite-runner.md`.
+- [ ] Spawn one **test-suite-runner agent** (model: **sonnet**). Fill placeholders:
+  - `{{TEST_COMMAND}}` ← `.qa/scripts/test.sh`
+  - `{{TEST_FILES}}` ← all green test file paths
+- [ ] Wait for agent to finish.
+- [ ] If agent reports failures it could not fix: update those items to `- [~] — suite-fail: <reason>` in the plan.
 
-Continue to the next unchecked item.
+**4f — Shut down infrastructure**
 
-## Step 4: Process Tech-Writer Tickets
+- [ ] If infrastructure was started in 4a:
+  - Check if `.qa/scripts/infra-stop.sh` exists → run it.
+  - Does not exist → skip (warn user in report).
+- [ ] If no infrastructure was started → skip.
 
-After all plan items are processed, check for tech-writer tickets in `.qa/tickets/tw-*.md`. If any exist (e.g., test-writer discovered undocumented patterns), spawn tech-writer agents to process them.
+---
 
-## Step 5: Report Summary
+## Step 5 — Tech-writer tickets
 
-Tell the user:
-- Tests written and passing: count
-- Tests skipped: count with reasons
-- Any bugs discovered during testing (issue files created)
-- Any remaining unchecked items in the plan
-- Any human tickets that need attention
+- [ ] Search for `.qa/tickets/tw-*.md`.
+  - Found → spawn tech-writer agents (`agents/tech-writer.md`) to process them.
+  - Not found → skip.
+
+---
+
+## Step 6 — Report
+
+- [ ] Read `.qa/test-plan.md`. Count `- [x]`, `- [~]`, and `- [ ]` items.
+- [ ] Tell user:
+
+```
+## Statistics
+
+- Tests written: <total test files created>
+- Green tests: <count of - [x] items>
+- Skipped/rejected: <count of - [~] items> (with reasons)
+- Test-writer agents spawned: <total across all loop iterations>
+- All items covered: <YES if zero - [ ] remain, NO otherwise>
+
+## Details
+
+- Bugs discovered: <list issue files created, or "none">
+- Human tickets: <list, or "none">
+```
+
+"All items covered" must be YES. If it is NO, something went wrong — tell the user which items remain.

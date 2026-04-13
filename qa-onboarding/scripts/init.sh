@@ -48,6 +48,38 @@ echo "# Dependencies" > "$QA_DIR/knowledge/dependencies/index.md"
 echo "# Testing"      > "$QA_DIR/knowledge/testing/index.md"
 echo "# Toolchain"    > "$QA_DIR/knowledge/toolchain/index.md"
 
+# Create test credo
+cat > "$QA_DIR/credo.md" << 'EOF'
+# Test Credo
+
+These rules apply to every test designed, written, and reviewed in this project. All QA agents must read and follow this file.
+
+## No mocks
+- Never use mocking libraries, stubs, fakes, spies, or test doubles
+- If a fake object stands in for a real dependency, that is mocking
+- Every test exercises real code paths with real implementations
+- If a component can only be tested with mocks (e.g., external paid API with no sandbox), skip it and document why
+
+## Test user-facing behavior, not implementation details
+- Verify what a user or caller would observe: inputs, outputs, side effects, state changes
+- Never assert on: internal method call counts, private variable values, execution order, debug log messages
+- Litmus test: "If I refactored internals without changing behavior, would this test break?" If yes, it's wrong.
+
+## Tests must be meaningful
+- Every test verifies actual logic, not trivially passes
+- No asserting a constructor returns non-null
+- Tests must match the scenario described in the test plan item
+
+## No dead code tests
+- Every test maps to a real, reachable code path
+- Skip: unused functions, unreachable branches, commented-out blocks
+- Skip: trivial getters/setters, pure boilerplate with no logic
+- Skip: third-party library behavior — test YOUR code's use of the library
+
+## Follow project conventions
+- File location, naming, imports, structure, and assertion style must match existing tests
+EOF
+
 # Create initial tech-writer tickets
 cat > "$QA_DIR/tickets/init-product.md" << 'EOF'
 # Product Research
@@ -157,6 +189,7 @@ echo "Done! Created .qa/ structure:"
 echo ""
 echo "  .qa/"
 echo "  ├── config.json              (branch: ${MAIN_BRANCH})"
+echo "  ├── credo.md                 (test quality rules)"
 echo "  ├── knowledge/"
 echo "  │   ├── product/index.md"
 echo "  │   ├── architecture/index.md"

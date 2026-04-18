@@ -13,6 +13,10 @@ You are an orchestrator. You do not do research yourself — you spawn specializ
 - When the user wants to refresh knowledge about a project
 - Before running qa-find-bugs or qa-write-tests for the first time
 
+## Invariant: `.qa/` is knowledge-only
+
+`.qa/` contains only human-authored knowledge and process files (`config.json`, `credo.md`, `knowledge/`, `issues/`, `tickets/`, `scripts/`). No process ever writes regenerable state (databases, logs, caches, working dirs) inside `.qa/`. This applies to every QA skill and every agent they spawn.
+
 ## Step 1: Initialize .qa/ (if needed)
 
 Check if `.qa/` directory exists in the project root.

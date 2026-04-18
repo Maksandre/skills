@@ -113,11 +113,11 @@ The validator updates checkmarks (`- [x]` and `- [~] — rejected`). The orchest
 
 Do not exit this loop early. Do not report to the user mid-loop. Do not move to 4e until every `- [ ]` item is either `- [x]` or `- [~]`.
 
-**4e — Run full test suite**
+**4e — Refactor and validate full suite**
 
 - [ ] Collect all test file paths from `- [x]` items in `.qa/test-plan.md`.
-- [ ] Read `agents/test-suite-runner.md`.
-- [ ] Spawn one **test-suite-runner agent** (model: **sonnet**). Fill placeholders:
+- [ ] Read `agents/test-refactorer.md`.
+- [ ] Spawn one **test-refactorer agent** (model: **sonnet**). Fill placeholders:
   - `{{TEST_COMMAND}}` ← `.qa/scripts/test.sh`
   - `{{TEST_FILES}}` ← all green test file paths
 - [ ] Wait for agent to finish.

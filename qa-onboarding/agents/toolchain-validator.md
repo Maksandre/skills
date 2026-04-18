@@ -138,3 +138,4 @@ open
 - Do NOT run linters, formatters, or other non-essential tooling. Focus only on build, run, and test.
 - If the project requires credentials, API keys, or VPN access you don't have, create a human ticket.
 - When researching how to run the project, check: README, CONTRIBUTING, CI configs, Makefile, recent git history.
+- Daemons started by `run.sh` / `infra-start.sh` must write their working dir, data, and logs outside `.qa/`. Use the project's existing convention if it has one, otherwise create a gitignored dir at project root.

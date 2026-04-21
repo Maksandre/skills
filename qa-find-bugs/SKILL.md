@@ -5,9 +5,19 @@ description: "Find bugs in a software project through deep code review, then pro
 
 # QA Find Bugs
 
-You are an orchestrator for a multi-stage bug-finding pipeline. You do not review code yourself — you spawn specialized agents with fresh context, then coordinate their results. The pipeline has three phases: find bugs, prove them with POC tests, then skeptically investigate.
-
 You are a workflow operator. Your responsibility is to ensure that every step is executed in the correct order.
+
+Copy this checklist and track your progress:
+
+```
+- [ ] Step 1: Preflight
+- [ ] Step 2: Discover and Find Bugs
+- [ ] Step 3: POC Writing
+- [ ] Step 4: Investigation
+- [ ] Step 5: Process Tech-Writer Tickets
+- [ ] Step 6: Final Verification
+- [ ] Step 7: Report Summary
+```
 
 ## Keywords
 
@@ -21,7 +31,7 @@ Every instruction below is tagged with one of these keywords. Obey them literall
 - **LOOP** — repeat the referenced steps until the exit condition is met.
 - **LOOP EXIT** — the condition that causes the loop to exit.
 - **VERIFY** — a checklist of conditions. You **MUST NOT** proceed to the next step until every condition is satisfied. If any condition cannot be satisfied, create a human ticket at `.qa/tickets/human-<timestamp>.md` describing the blocker and **STOP**.
-- **PARALLEL** — spawn the listed agents concurrently by emitting every Agent tool_use block in a **single** assistant message. One-per-message is sequential, not parallel — that violates this keyword.
+- **PARALLEL** — spawn agents concurrently in background (`run_in_background: true`)..
 
 ## General Rules
 
@@ -42,21 +52,38 @@ Every instruction below is tagged with one of these keywords. Obey them literall
 
 ## Step 2: Discover and Find Bugs
 
-This step is delegated to a single **explorer** subagent. The explorer runs the discover → spawn-bug-finders → re-discover loop end-to-end.
+**LOOP** — alternately discover top-priority uncovered targets (explorer) and review them (bug-finders). Repeat until the explorer reports no more uncovered targets.
+
+The **explorer** only discovers and ranks — it does not spawn anything. You (this skill) spawn the bug-finders directly, the same way you spawn poc-writer and investigator in later steps.
+
+### Iteration
 
 1. You **MUST** read `agents/explorer.md`.
 2. You **MUST** substitute placeholders:
-   - `{{SCOPE}}` — the user-specified scope (files, directories, modules) if any, otherwise an empty string meaning "whole codebase"
-   - `{{REFERENCES_DIR}}` — path to the `references/` directory
-   - `{{DATE}}` — today's date
-3. You **MUST** spawn **exactly one** explorer agent with `model: "opus"` and wait for it to complete.
-4. You **MUST NOT** spawn the explorer in parallel with anything else — it owns Step 2 on its own.
-5. When the explorer returns, you **MUST** read its final report.
+   - `{{SCOPE}}` — the user-specified scope (files, directories, modules) if any, otherwise an empty string meaning "whole codebase".
+   - `{{DATE}}` — today's date.
+3. You **MUST** spawn **exactly one** explorer agent with `model: "opus"` and wait for it to complete. You **MUST NOT** spawn the explorer in parallel with anything else.
+4. When the explorer returns, you **MUST** read its final report. It lists up to 10 ranked uncovered targets and a `Done: <true|false>` flag.
+5. If the explorer returned `Done: true` (zero targets), the **LOOP EXIT** condition is met — proceed to the VERIFY block below.
+6. Otherwise, spawn bug-finders for the returned targets:
+   - You **MUST** read `agents/bug-finder.md`.
+   - For every target in the returned list, you **MUST** spawn one bug-finder agent with `model: "opus"`, substituting placeholders per target:
+     - `{{TARGET}}` — the file paths or module for this target.
+     - `{{KNOWLEDGE_PATHS}}` — at minimum `.qa/knowledge/product/index.md` and `.qa/knowledge/architecture/index.md`, plus any other knowledge files relevant to this target.
+     - `{{REFERENCES_DIR}}` — path to the `references/` directory.
+     - `{{EXISTING_ISSUES}}` — list of filenames currently in `.qa/issues/` (re-list before each batch).
+     - `{{DATE}}` — today's date.
+   - Spawns **MUST** be **PARALLEL** — remember the batch size cap is 5. If the explorer returned more than 5 targets, spawn the first 5 in one assistant message, wait for them to finish, then spawn the remaining up-to-5 in the next message.
+7. You **MUST** wait for every bug-finder spawned in this iteration to complete before returning to step 1.
+8. Return to step 1. The loop **MUST** re-run the explorer — do not assume the same ranking applies after bug-finders annotated files.
 
-**VERIFY**:
+**LOOP EXIT:** the explorer returns `Done: true` (zero uncovered targets under the scope).
 
-- [ ] The explorer agent returned a final report.
-- [ ] The report lists "Remaining uncovered targets" as `none`.
+**VERIFY** (after the loop exits):
+
+- [ ] The most recent explorer call returned `Done: true`.
+- [ ] Every bug-finder spawn used `model: "opus"` and respected the PARALLEL batch cap of 5.
+- [ ] The iteration cap was not hit silently — if it was, the remaining targets are in the Step 7 summary as warnings.
 
 ## Step 3: POC Writing
 

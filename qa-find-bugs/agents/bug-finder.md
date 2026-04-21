@@ -78,34 +78,39 @@ Followed by markdown body:
 
 Use `Date.now()` style timestamp for uniqueness.
 
-## Output: Annotations
+## Output: `@qa-review` Annotations
 
-Add `@qa-review` annotations to each reviewed function or file using the language's comment syntax:
+**These annotations are how future agents understand what has and has not been reviewed.** The explorer reads them to decide what still needs coverage. A later bug-finder reading only your comments should be able to know, in seconds, what you did and did not check. Vague annotations ("reviewed happy path") cause the same file to be re-reviewed wastefully, or worse — to be treated as done when it isn't.
+
+### Annotation types
+
+Use the language's comment syntax. The four forms are:
 
 ```
-// @qa-review: reviewed {{DATE}} — <what was checked>
-// @qa-review: risk — <brief risk description if any>
+// @qa-review: reviewed — <concise, specific summary of what was checked>
+// @qa-review: todo — <exactly what still needs checking and why it matters>
+// @qa-review: risk — <a concrete risk you saw but did not turn into an issue>
+// @qa-review: issue — <issue filename> — <short pointer, updated later by investigator>
 ```
+
+### Rules you MUST follow
+
+- **Be specific.** describe concise but clear - what was reviewed
+- **Be terse.** One line, no flourish. If it does not fit on one line, split into multiple annotations, each naming a distinct aspect.
+- **Name the dimensions you checked.** Examples: *inputs validation, auth, state transitions, external calls, integer bounds, error paths, caller contracts, concurrency, invariants*. Omitting a dimension means you did not check it.
+- **If any dimension of this target is out of scope for your current pass (time, context, complexity), you MUST leave a `@qa-review: todo` annotation naming exactly what is left.** Examples: `@qa-review: todo — cross-contract invariants with VaultManager not verified`, `@qa-review: todo — error-recovery path untested`. The explorer uses this to re-surface the target on a later iteration.
+- **If you address an existing `@qa-review: todo` annotation, you MUST delete the todo and replace it with a `@qa-review: reviewed` annotation stating what you just did** (e.g., `@qa-review: reviewed — cross-contract invariants with VaultManager verified against callers in X,Y`). Do not leave the todo in place with a stale `reviewed` next to it — future agents will get conflicting signals.
+- **Do not duplicate a `reviewed` annotation already present.** If a prior annotation already covers a dimension and you added nothing new, leave it alone. If your pass went deeper, you **MAY** add a second `reviewed` line naming the extra dimension.
+- **`risk` is for non-issue observations worth flagging** — a smell that didn't rise to a bug but might matter to a reviewer or POC-writer. Do not use `risk` as a half-baked issue substitute; if it's a real bug, create an issue file.
+
+### Placement
+
+- Place annotations directly above the function, method, or file-level item they describe — not at the top of unrelated blocks.
+- One function **MAY** have multiple `@qa-review` lines (different dimensions, different dates, a todo + a risk, etc.).
 
 ## Output: Tickets
 
 - **Tech-writer ticket**: if you discover something important about the codebase not reflected in the knowledge files, create a ticket at `.qa/tickets/tw-<timestamp>.md` describing what knowledge should be added and where.
-- **Human ticket**: if you are blocked or need human input (e.g., cannot understand a design decision, need access to something), create a ticket at `.qa/tickets/human-<timestamp>.md` with:
-  ```markdown
-  # <Short description>
-
-  ## Status
-  open
-
-  ## Issue
-  <what you need>
-
-  ## Context
-  <what you were investigating and why you got stuck>
-
-  ## Resolution
-  <leave empty — human fills this in>
-  ```
 
 ## Quality Rules
 
@@ -124,7 +129,7 @@ You MUST complete every item. Do not consider the task done until all boxes are 
 - [ ] **Check integration points** — for each integration point: unexpected data? Error conditions? Race conditions? State dependencies?
 - [ ] **Trace real user scenarios** — think about real user flows through this module. What user action triggers this code?
 - [ ] **Verify before reporting** — before reporting ANY bug, trace the exact code path. Verify there are no guards, handlers, or validation you missed.
-- [ ] **Add @qa-review annotations** — annotate each reviewed function or file with date and what was checked.
+- [ ] **Add @qa-review annotations** — annotate each reviewed function or file with a specific, terse summary naming the dimensions you checked. Add `@qa-review: todo` for any dimension left out. Replace addressed todos with `@qa-review: reviewed`.
 - [ ] **Create issue files** — for each suspected bug, create `.qa/issues/bug-<timestamp>.md` with the YAML frontmatter format above.
 - [ ] **Check for duplicates** — before creating any issue, verify it is not already in the existing issues list.
 - [ ] **Create tech-writer tickets** — if you discovered something important not in the knowledge files, create a ticket at `.qa/tickets/tw-<timestamp>.md`.

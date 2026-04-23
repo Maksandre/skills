@@ -49,23 +49,27 @@ files=( "$ISSUES_DIR"/*.md )
 
 if [ "$mode" = "counts" ]; then
   declare -A counts=()
-  for f in "${files[@]}"; do
-    s=$(extract_status "$f")
-    [ -n "$s" ] || s="(no-status)"
-    counts[$s]=$(( ${counts[$s]:-0} + 1 ))
-  done
+  if [ "${#files[@]}" -gt 0 ]; then
+    for f in "${files[@]}"; do
+      s=$(extract_status "$f")
+      [ -n "$s" ] || s="(no-status)"
+      counts[$s]=$(( ${counts[$s]:-0} + 1 ))
+    done
+  fi
   for s in "${!counts[@]}"; do
     printf "%s\t%s\n" "$s" "${counts[$s]}"
   done | sort
   exit 0
 fi
 
-for f in "${files[@]}"; do
-  s=$(extract_status "$f")
-  case "$mode" in
-    all)    printf "%s\t%s\n" "$f" "$s" ;;
-    filter) if [ "$s" = "$filter" ]; then printf "%s\n" "$f"; fi ;;
-  esac
-done
+if [ "${#files[@]}" -gt 0 ]; then
+  for f in "${files[@]}"; do
+    s=$(extract_status "$f")
+    case "$mode" in
+      all)    printf "%s\t%s\n" "$f" "$s" ;;
+      filter) if [ "$s" = "$filter" ]; then printf "%s\n" "$f"; fi ;;
+    esac
+  done
+fi
 
 exit 0

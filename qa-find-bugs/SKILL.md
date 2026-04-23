@@ -52,38 +52,41 @@ Every instruction below is tagged with one of these keywords. Obey them literall
 
 ## Step 2: Discover and Find Bugs
 
-**LOOP** — alternately discover top-priority uncovered targets (explorer) and review them (bug-finders). Repeat until the explorer reports no more uncovered targets.
-
-The **explorer** only discovers and ranks — it does not spawn anything. You (this skill) spawn the bug-finders directly, the same way you spawn poc-writer and investigator in later steps.
+This step is **LOOP**
 
 ### Iteration
 
-1. You **MUST** read `agents/explorer.md`.
-2. You **MUST** substitute placeholders:
-   - `{{SCOPE}}` — the user-specified scope (files, directories, modules) if any, otherwise an empty string meaning "whole codebase".
-   - `{{DATE}}` — today's date.
-3. You **MUST** spawn **exactly one** explorer agent with `model: "opus"` and wait for it to complete. You **MUST NOT** spawn the explorer in parallel with anything else.
-4. When the explorer returns, you **MUST** read its final report. It lists up to 10 ranked uncovered targets and a `Done: <true|false>` flag.
-5. If the explorer returned `Done: true` (zero targets), the **LOOP EXIT** condition is met — proceed to the VERIFY block below.
-6. Otherwise, spawn bug-finders for the returned targets:
+1. Discover uncovered targets. Read the project's knowledge base to understand what exists and what matters:
+   - `.qa/knowledge/product/index.md` — what the project does, user flows, business rules
+   - `.qa/knowledge/architecture/index.md` — system structure, components, critical paths
+
+   If the user specified a scope, use that. Otherwise, discover all review targets from the codebase. A target is a cohesive unit of functionality — a module, a group of related files, a contract, a program.
+
+   Grep all source files for existing `@qa-review` annotations. Filter to uncovered targets, prioritizing:
+   - Code that has never been reviewed (no annotations)
+   - Code that has @qa-review: todo annotations — a prior bug-finder explicitly flagged it as needing review
+   - Core/critical modules over utilities/helpers
+
+   **If no uncovered targets remain → exit loop, proceed to POC Writing Step 3.**
+
+   - You **MUST** Save the list of targets in the .qa/targets.md in form of checklist
+   - You **MUST** print "Discovered {{the number of discovered targets}} targets"
+2. Spawn bug-finders for the returned targets in **PARALLEL**. The batch size cap is 5. If more than 5 targets discovered, spawn the first 5 in one assistant message, wait for them to finish, then spawn the remaining up-to-5 in the next message.:
    - You **MUST** read `agents/bug-finder.md`.
-   - For every target in the returned list, you **MUST** spawn one bug-finder agent with `model: "opus"`, substituting placeholders per target:
+   - For every discovered target, you **MUST** spawn one bug-finder agent with `model: "opus"`, substituting placeholders per target:
      - `{{TARGET}}` — the file paths or module for this target.
      - `{{KNOWLEDGE_PATHS}}` — at minimum `.qa/knowledge/product/index.md` and `.qa/knowledge/architecture/index.md`, plus any other knowledge files relevant to this target.
      - `{{REFERENCES_DIR}}` — path to the `references/` directory.
      - `{{EXISTING_ISSUES}}` — list of filenames currently in `.qa/issues/` (re-list before each batch).
-     - `{{DATE}}` — today's date.
-   - Spawns **MUST** be **PARALLEL** — remember the batch size cap is 5. If the explorer returned more than 5 targets, spawn the first 5 in one assistant message, wait for them to finish, then spawn the remaining up-to-5 in the next message.
-7. You **MUST** wait for every bug-finder spawned in this iteration to complete before returning to step 1.
-8. Return to step 1. The loop **MUST** re-run the explorer — do not assume the same ranking applies after bug-finders annotated files.
+3. You **MUST** wait for every bug-finder spawned in this iteration to complete before returning to step 1.
+4. Return to step 1. The loop **MUST** re-discover targets — do not assume the same ranking applies after bug-finders annotated files.
 
-**LOOP EXIT:** the explorer returns `Done: true` (zero uncovered targets under the scope).
+**LOOP EXIT:** no uncovered targets under the scope.
 
 **VERIFY** (after the loop exits):
 
-- [ ] The most recent explorer call returned `Done: true`.
-- [ ] Every bug-finder spawn used `model: "opus"` and respected the PARALLEL batch cap of 5.
-- [ ] The iteration cap was not hit silently — if it was, the remaining targets are in the Step 7 summary as warnings.
+- [ ] There are no uncovered targets under the scope.
+- [ ] The code is covered with @qa-review annotations, either marking bugs found or explicitly marking as reviewed with no issues.
 
 ## Step 3: POC Writing
 
@@ -168,7 +171,7 @@ Completeness check across all issues.
 
 You **MUST** tell the user:
 
-- **Coverage**: how many targets reviewed, how many source files annotated (from the explorer's final report).
+- **Coverage**: how many targets reviewed, how many source files annotated
 - **Issues found**: total count (from `scripts/query-issues.sh --counts`).
 - **Breakdown by final status**:
   - `confirmed` — real, verified bugs (list each with severity, title, file, and POC link)

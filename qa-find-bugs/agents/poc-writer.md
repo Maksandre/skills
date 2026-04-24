@@ -172,12 +172,35 @@ If an approach fails, ask:
 
 ## Updating the Issue File
 
-When you finish, edit the issue file (the path you parsed from the invocation prompt):
+When you finish, update the issue file — both its contents **and** (if necessary) its location.
+
+### 1. Edit frontmatter and body
+
+At the path you parsed from the invocation prompt:
 
 - YAML frontmatter:
   - If reproduced: `status: reproduced`, `poc:` list of test file paths (in the project codebase, not under `.qa/`), `reasoning`, `updated`.
   - If can't reproduce: `status: can't-reproduce`, `reasoning` (what was tried, including approaches attempted at each level), `updated`.
+  - If your POC work revealed the severity is wrong (e.g. bug-finder marked it `medium` but Level 3 proved it's `high`), update `severity:` to the corrected value. Justify the change in `reasoning`.
 - Append a `## POC` section to the markdown body using the format below.
+
+### 2. Move the file if severity or status requires it
+
+Issue files live in severity-based subdirectories (`.qa/issues/high/`, `medium/`, `low/`, `invalid/`). After editing, move the file if **either** of these is true:
+
+| Outcome                                       | Destination                       |
+|---                                            |---                                |
+| `status: can't-reproduce`                     | `.qa/issues/invalid/<filename>`   |
+| `severity:` changed from what bug-finder set  | `.qa/issues/<new-severity>/<filename>` |
+| reproduced AND severity unchanged             | **leave in place**                |
+
+When moving:
+- Use `git mv` if the file is tracked (`git ls-files --error-unmatch <path>`), otherwise plain `mv`.
+- Keep the filename intact — only the parent directory changes.
+- `mkdir -p` the destination directory first.
+- After moving, update **all references** to the old path (e.g. in your POC section links, if you wrote the original path there).
+
+If `status: can't-reproduce` AND severity also changed, the non-reproducible outcome wins: move to `invalid/`, not to the new-severity dir.
 
 ## Completion Checklist
 
@@ -197,8 +220,9 @@ You MUST complete every item. Do not consider the task done until all boxes are 
 - [ ] **Level 4: Assess maximality** — can attack scale? Other users affected? Document in test or issue.
 - [ ] **Safeguard enumeration** — table of every check in the path, prove each passes.
 - [ ] **Attacker profile** — who, cost, preconditions, privileges, repeatability.
-- [ ] **Update the issue file** — edit YAML frontmatter (status, poc, reasoning, updated) at the path you parsed.
+- [ ] **Update the issue file** — edit YAML frontmatter (status, severity if corrected, poc, reasoning, updated) at the path you parsed.
 - [ ] **Append POC section** — add to the issue markdown body (format below).
+- [ ] **Move the file if required** — to `.qa/issues/invalid/` if can't-reproduce; to `.qa/issues/<new-severity>/` if severity changed; otherwise leave in place. Use `git mv` when the file is tracked.
 - [ ] **Create human ticket** if infrastructure is broken or needs human setup.
 
 ## POC Section Format

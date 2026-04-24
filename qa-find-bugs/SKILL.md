@@ -76,14 +76,16 @@ The explorer's final line of output is contractually one of:
 - `No new targets` — **LOOP EXIT**. End the workflow here and proceed to Step 7 (Report Summary). Do not run bug-finders, POC writing, investigation, or any later step, because there is nothing new to process.
 - `New targets: <N>` — `<N>` new targets were appended to `.qa/targets.md`. Print this line to the user, then continue to sub-step 2.
 
-2. Spawn one bug-finder agent per target in `.qa/targets.md` in **PARALLEL** and wait for all of them to finish. Use this prompt template for each agent:
+2. Spawn one bug-finder agent per **unchecked** target in `.qa/targets.md` (lines starting with `- [ ]`) in **PARALLEL**. Skip already-checked lines (`- [x]`) — those were completed in a prior iteration. Use this prompt template for each agent:
 
 ```
 Your instructions are in agents/bug-finder.md - read it.
 You target is {{TARGET_ITEM_FROM_TARGETS.MD}}
 ```
 
-3. You **MUST** wait for all targets in .qa/targets.md are covered. Return to step 1 and spawn explorer again to re-discover more targets.
+3. As each bug-finder finishes, you **MUST** immediately mark its target as done in `.qa/targets.md` by flipping its checkbox from `- [ ]` to `- [x]` on the matching line. Do this per-agent as soon as the agent returns — do not wait for the whole batch to complete before updating the file. Match the line by its exact target text (the part after `- [ ]`). If the line cannot be found, create `.qa/tickets/human-<timestamp>.md` noting the mismatch and continue.
+
+4. Once every bug-finder spawned in this iteration has returned (and every corresponding line in `.qa/targets.md` is `- [x]`), return to step 1 and spawn the explorer again to re-discover more targets.
 
 **LOOP EXIT:** no uncovered targets under the scope.
 
@@ -96,24 +98,35 @@ You target is {{TARGET_ITEM_FROM_TARGETS.MD}}
 
 **LOOP** — prove each suspected bug with a runnable test. Repeat the iteration below until the exit condition is met.
 
+### Pre-loop: ask the user which severities to process
+
+Before the loop starts, you **MUST** ask the user which severity levels they want POCs for. Use the `AskUserQuestion` tool with these options:
+
+- `high` only
+- `high + medium`
+- `all (high + medium + low)`
+
+Store the answer as a comma-separated list `{{SEVERITIES}}` (e.g. `high`, `high,medium`, `high,medium,low`). Suspected issues whose severity is not in `{{SEVERITIES}}` are **skipped entirely in this step** — they stay `suspected` and are surfaced in the Step 6 summary as "deferred".
+
 ### Iteration
 
-1. You **MUST** run `scripts/query-issues.sh suspected` from the project root. Each line of stdout is the path to an issue file with `status: suspected`. If the output is empty → **LOOP EXIT**.
-2. Spawn one poc-writer agent per returned path in **PARALLEL** and wait for all of them to finish. Use this prompt template for each agent:
+1. You **MUST** run `scripts/query-issues.sh suspected {{SEVERITIES}}` from the project root. Each line of stdout is the path to a suspected issue under one of the selected severities. If the output is empty → **LOOP EXIT**.
+2. Take up to **3** paths from the query output. Spawn one poc-writer agent per path in **PARALLEL** (i.e. batch size 3, so at most 3 poc-writers run at once). Use this prompt template for each agent:
 
 ```
 Your instructions are in agents/poc-writer.md - read it.
 The issue is {{ISSUE_PATH_FROM_QUERY}}
 ```
 
-3. Return to step 1. Do not assume the set of suspected issues stayed the same — the loop **MUST** re-run the query.
+3. Wait for all agents in the batch to complete before starting the next iteration. The poc-writer may move the issue file between severity subdirs (e.g. to `invalid/` if can't-reproduce, or to a different severity dir if it corrected the severity) — that is expected.
+4. Return to step 1. Do not assume the set of suspected issues stayed the same — the loop **MUST** re-run the query. Files the previous batch moved will not reappear; files whose severity changed to one outside `{{SEVERITIES}}` will also drop out.
 
-**LOOP EXIT:** `scripts/query-issues.sh suspected` returns an empty output.
+**LOOP EXIT:** `scripts/query-issues.sh suspected {{SEVERITIES}}` returns an empty output.
 
 **VERIFY** (after the loop exits):
 
-- [ ] `scripts/query-issues.sh suspected` is empty — no issue has `status: suspected`.
-- [ ] Every issue that was suspected now has `status: reproduced` or `status: can't-reproduce`.
+- [ ] `scripts/query-issues.sh suspected {{SEVERITIES}}` is empty — no issue of a selected severity has `status: suspected`.
+- [ ] Every issue in `{{SEVERITIES}}` that was suspected now has `status: reproduced` (still in its severity subdir) or `status: can't-reproduce` (moved under `.qa/issues/invalid/`).
 - [ ] For every issue with `status: reproduced`, the `poc:` field **MUST** point to a test file in the **project's codebase** (not under `.qa/`) and the POC section **MUST** show `Test status: GREEN (passing)`.
 
 ## Step 4: Investigation
@@ -122,7 +135,7 @@ The issue is {{ISSUE_PATH_FROM_QUERY}}
 
 ### Iteration
 
-1. You **MUST** run `scripts/query-issues.sh reproduced` from the project root. Each line of stdout is the path to an issue file with `status: reproduced`. If the output is empty → **LOOP EXIT**.
+1. You **MUST** run `scripts/query-issues.sh reproduced {{SEVERITIES}}` from the project root (reusing `{{SEVERITIES}}` from Step 3). Each line of stdout is the path to an issue file with `status: reproduced` under one of the selected severities. If the output is empty → **LOOP EXIT**.
 2. Spawn one investigator agent per returned path in **PARALLEL** and wait for all of them to finish. Use this prompt template for each agent:
 
 ```
@@ -132,12 +145,12 @@ The issue is {{ISSUE_PATH_FROM_QUERY}}
 
 3. Return to step 1. Do not assume the set of reproduced issues stayed the same — the loop **MUST** re-run the query.
 
-**LOOP EXIT:** `scripts/query-issues.sh reproduced` returns an empty output.
+**LOOP EXIT:** `scripts/query-issues.sh reproduced {{SEVERITIES}}` returns an empty output.
 
 **VERIFY** (after the loop exits):
 
-- [ ] `scripts/query-issues.sh reproduced` is empty — no issue has `status: reproduced`.
-- [ ] Every issue that was reproduced now has `status: known`, `status: confirmed`, or `status: challenged`.
+- [ ] `scripts/query-issues.sh reproduced {{SEVERITIES}}` is empty — no issue of a selected severity has `status: reproduced`.
+- [ ] Every issue of a selected severity that was reproduced now has `status: known`, `status: confirmed`, or `status: challenged`.
 
 ## Step 5: Final Verification
 

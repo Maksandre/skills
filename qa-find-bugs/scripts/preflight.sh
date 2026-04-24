@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # preflight.sh — verify Step 1 preconditions for the qa-find-bugs workflow.
 #
-# Checks (from newSKILL.md Step 1):
+# Run from the project root (the user's codebase, not the skill directory).
+#
+# Checks:
 #   1. .qa/knowledge/toolchain/index.md exists and has content
+#      (qa-explore must have been run first)
 #   2. No open human tickets in .qa/tickets/human-*.md
-#   3. scripts/query-issues.sh is present and executable
 #
 # Output (stdout, one line per check):
 #   PASS: <check description>
@@ -16,7 +18,7 @@
 # Exit codes:
 #   0 — all checks passed (agent may CONTINUE)
 #   1 — one or more checks failed (agent must STOP)
-#   2 — script invoked incorrectly (e.g. not from project root)
+#   2 — script invoked incorrectly
 #
 # Usage:
 #   scripts/preflight.sh            # human-readable output
@@ -28,7 +30,7 @@ quiet=0
 case "${1:-}" in
   "")        ;;
   --quiet|-q) quiet=1 ;;
-  --help|-h) sed -n '2,22p' "$0"; exit 0 ;;
+  --help|-h) sed -n '2,25p' "$0"; exit 0 ;;
   *)         echo "error: unknown flag $1" >&2; exit 2 ;;
 esac
 
@@ -67,19 +69,6 @@ if [ "${#human_tickets[@]}" -gt 0 ]; then
   log_fail "$check2" "$reason"
 else
   log_pass "$check2"
-fi
-
-# Check 3: query-issues.sh present and executable
-QUERY_SCRIPT="scripts/query-issues.sh"
-check3="$QUERY_SCRIPT present and executable"
-if [ ! -e "$QUERY_SCRIPT" ]; then
-  log_fail "$check3" "file does not exist"
-elif [ ! -f "$QUERY_SCRIPT" ]; then
-  log_fail "$check3" "path exists but is not a regular file"
-elif [ ! -x "$QUERY_SCRIPT" ]; then
-  log_fail "$check3" "file is not executable (try: chmod +x $QUERY_SCRIPT)"
-else
-  log_pass "$check3"
 fi
 
 if [ "$failures" -eq 0 ]; then

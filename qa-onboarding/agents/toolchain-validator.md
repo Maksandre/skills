@@ -82,6 +82,7 @@ Use the actual test type names discovered from the project.
 
 ## Toolchain Knowledge Format
 
+Knowledge should be concise — brief notes only, nothing more.
 Write `.qa/knowledge/toolchain/index.md` in this exact format:
 
 ```markdown

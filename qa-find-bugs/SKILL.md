@@ -3,11 +3,21 @@ name: qa-find-bugs
 description: "Find bugs in a software project through deep code review, then prove them with POC tests and skeptically verify them. Supports specializations for Solidity smart contracts, Solana programs, Sui Move modules, and generic codebases. Use this skill when the user wants to find bugs, do a security review, audit code, hunt for vulnerabilities, or review a codebase for correctness issues. Requires qa-explore to have been run first."
 ---
 
-# QA Find Bugs
-
-You are an orchestrator for a multi-stage bug-finding pipeline. You do not review code yourself — you spawn specialized agents with fresh context, then coordinate their results. The pipeline has three phases: find bugs, prove them with POC tests, then skeptically investigate.
+# General Rules
 
 You are a workflow operator. Your responsibility is to ensure that every step is executed in the correct order.
+
+Copy this checklist and track your progress:
+
+```
+- [ ] Step 1: Preflight
+- [ ] Step 2: Discover and Find Bugs
+- [ ] Step 3: POC Writing
+- [ ] Step 4: Investigation
+- [ ] Step 5: Process Tech-Writer Tickets
+- [ ] Step 6: Final Verification
+- [ ] Step 7: Report Summary
+```
 
 ## Keywords
 
@@ -21,68 +31,102 @@ Every instruction below is tagged with one of these keywords. Obey them literall
 - **LOOP** — repeat the referenced steps until the exit condition is met.
 - **LOOP EXIT** — the condition that causes the loop to exit.
 - **VERIFY** — a checklist of conditions. You **MUST NOT** proceed to the next step until every condition is satisfied. If any condition cannot be satisfied, create a human ticket at `.qa/tickets/human-<timestamp>.md` describing the blocker and **STOP**.
-- **PARALLEL** — spawn the listed agents concurrently by emitting every Agent tool_use block in a **single** assistant message. One-per-message is sequential, not parallel — that violates this keyword.
+- **PARALLEL** — spawn agents concurrently in background (`run_in_background: true`).
+
+## Invoke variables
+
 
 ## General Rules
 
 - You **MUST NOT** review code, modify source files, create issue files, or write POCs yourself. All of that is delegated to subagents.
 - You **MUST** execute steps in numeric order. You **MUST NOT** skip a step unless the step itself says so (e.g., "SHOULD skip if the input is empty").
 - You **MUST** wait for every spawned agent to complete before moving to the next step.
-- You **MUST** surface any human tickets created during the run in the final Step 7 summary.
+- You **MUST** surface any human tickets created during the run
 
-# Workflow
+# The Workflow
 
 ## Step 1: Preflight
 
-**VERIFY**:
+1. You **MUST** run `scripts/preflight.sh` from the project root and act on its output:
 
-- [ ] `.qa/knowledge/toolchain/index.md` exists and contains verified commands (look for "Status: OK" entries). If missing, tell the user `"Run qa-explore first to learn about this project's toolchain."` and **STOP**.
-- [ ] No open human tickets in `.qa/tickets/human-*.md`. If any exist, report them and **STOP** — they **MUST** be resolved before continuing.
-- [ ] `scripts/query-issues.sh` is present and executable. If not, report and **STOP**.
+- If the final line is `RESULT: CONTINUE` (exit 0): print the script's output to the user and proceed to Step 2.
+- If the final line begins with `RESULT: STOP` (exit 1): print the script's output to the user and **STOP** immediately.
+
+2. Invoke and validate scope from user's message. For example: `/qa-find-bugs in /backend/src`: {{SCOPE}} variable is `/backend/src`. Validate such path exists and print back: "The scope is /backend/src".
+
+If scope is not defined the {{SCOPE}} is the whole project.
+If scope is not exists - print "The scope is not exists" and **STOP** immediately.
 
 ## Step 2: Discover and Find Bugs
 
-This step is delegated to a single **explorer** subagent. The explorer runs the discover → spawn-bug-finders → re-discover loop end-to-end.
+This step is a **LOOP**
 
-1. You **MUST** read `agents/explorer.md`.
-2. You **MUST** substitute placeholders:
-   - `{{SCOPE}}` — the user-specified scope (files, directories, modules) if any, otherwise an empty string meaning "whole codebase"
-   - `{{REFERENCES_DIR}}` — path to the `references/` directory
-   - `{{DATE}}` — today's date
-3. You **MUST** spawn **exactly one** explorer agent with `model: "opus"` and wait for it to complete.
-4. You **MUST NOT** spawn the explorer in parallel with anything else — it owns Step 2 on its own.
-5. When the explorer returns, you **MUST** read its final report.
+### Iteration
 
-**VERIFY**:
+1. Spawn the single `explorer` agent with opus model in foreground with {{SCOPE}} if it was defined by user.
 
-- [ ] The explorer agent returned a final report.
-- [ ] The report lists "Remaining uncovered targets" as `none`.
+Use this prompt template:
+
+```
+Your instructions are in agents/explorer.md - read it.
+The scope is {{SCOPE}}
+```
+
+The explorer's final line of output is contractually one of:
+- `No new targets` — **LOOP EXIT**. End the workflow here and proceed to Step 7 (Report Summary). Do not run bug-finders, POC writing, investigation, or any later step, because there is nothing new to process.
+- `New targets: <N>` — `<N>` new targets were appended to `.qa/targets.md`. Print this line to the user, then continue to sub-step 2.
+
+2. Spawn one bug-finder agent per **unchecked** target in `.qa/targets.md` (lines starting with `- [ ]`) in **PARALLEL**. Skip already-checked lines (`- [x]`) — those were completed in a prior iteration. Use this prompt template for each agent:
+
+```
+Your instructions are in agents/bug-finder.md - read it.
+You target is {{TARGET_ITEM_FROM_TARGETS.MD}}
+```
+
+3. As each bug-finder finishes, you **MUST** immediately mark its target as done in `.qa/targets.md` by flipping its checkbox from `- [ ]` to `- [x]` on the matching line. Do this per-agent as soon as the agent returns — do not wait for the whole batch to complete before updating the file. Match the line by its exact target text (the part after `- [ ]`). If the line cannot be found, create `.qa/tickets/human-<timestamp>.md` noting the mismatch and continue.
+
+4. Once every bug-finder spawned in this iteration has returned (and every corresponding line in `.qa/targets.md` is `- [x]`), return to step 1 and spawn the explorer again to re-discover more targets.
+
+**LOOP EXIT:** no uncovered targets under the scope.
+
+**VERIFY** (after the loop exits):
+
+- [ ] There are no uncovered targets under the scope.
+- [ ] The code is covered with @qa-review annotations, either marking bugs found or explicitly marking as reviewed with no issues.
 
 ## Step 3: POC Writing
 
 **LOOP** — prove each suspected bug with a runnable test. Repeat the iteration below until the exit condition is met.
 
+### Pre-loop: ask the user which severities to process
+
+Before the loop starts, you **MUST** ask the user which severity levels they want POCs for. Use the `AskUserQuestion` tool with these options:
+
+- `high` only
+- `high + medium`
+- `all (high + medium + low)`
+
+Store the answer as a comma-separated list `{{SEVERITIES}}` (e.g. `high`, `high,medium`, `high,medium,low`). Suspected issues whose severity is not in `{{SEVERITIES}}` are **skipped entirely in this step** — they stay `suspected` and are surfaced in the Step 6 summary as "deferred".
+
 ### Iteration
 
-1. You **MUST** run `scripts/query-issues.sh suspected` from the project root. Each line of stdout is the path to an issue file with `status: suspected`.
-2. For each returned path, you **MUST** read the file to obtain its full content and frontmatter (the script returns paths only).
-3. Pick up to 5 paths from the query output (if there are more than 5, the remaining ones will be handled in the next loop iteration). For each picked path, you **MUST** spawn one poc-writer agent with `model: "opus"`. All spawns in this iteration **MUST** be **PARALLEL**
-   - You **MUST** read `agents/poc-writer.md`.
-   - You **MUST** substitute placeholders per issue:
-     - `{{ISSUE}}` — full content of the issue file
-     - `{{ISSUE_PATH}}` — filesystem path to the issue file
-     - `{{TOOLCHAIN}}` — contents of `.qa/knowledge/toolchain/index.md`
-     - `{{TESTING}}` — contents of `.qa/knowledge/testing/index.md`
-     - `{{REFERENCES_DIR}}` — path to `references/` directory (the issue's `docs` field tells the agent which reference applies)
-4. You **MUST** wait for every poc-writer agent in this iteration to complete.
-5. Return to step 1. Do not assume the set of suspected issues stayed the same — the loop **MUST** re-run the query.
+1. You **MUST** run `scripts/query-issues.sh suspected {{SEVERITIES}}` from the project root. Each line of stdout is the path to a suspected issue under one of the selected severities. If the output is empty → **LOOP EXIT**.
+2. Take up to **3** paths from the query output. Spawn one poc-writer agent per path in **PARALLEL** (i.e. batch size 3, so at most 3 poc-writers run at once). Use this prompt template for each agent:
 
-**LOOP EXIT:** `scripts/query-issues.sh suspected` returns an empty output.
+```
+Your instructions are in agents/poc-writer.md - read it.
+The issue is {{ISSUE_PATH_FROM_QUERY}}
+```
+
+3. Wait for all agents in the batch to complete before starting the next iteration. The poc-writer may move the issue file between severity subdirs (e.g. to `invalid/` if can't-reproduce, or to a different severity dir if it corrected the severity) — that is expected.
+4. Return to step 1. Do not assume the set of suspected issues stayed the same — the loop **MUST** re-run the query. Files the previous batch moved will not reappear; files whose severity changed to one outside `{{SEVERITIES}}` will also drop out.
+
+**LOOP EXIT:** `scripts/query-issues.sh suspected {{SEVERITIES}}` returns an empty output.
 
 **VERIFY** (after the loop exits):
 
-- [ ] `scripts/query-issues.sh suspected` is empty — no issue has `status: suspected`.
-- [ ] Every issue that was suspected now has `status: reproduced` or `status: can't-reproduce`.
+- [ ] `scripts/query-issues.sh suspected {{SEVERITIES}}` is empty — no issue of a selected severity has `status: suspected`.
+- [ ] Every issue in `{{SEVERITIES}}` that was suspected now has `status: reproduced` (still in its severity subdir) or `status: can't-reproduce` (moved under `.qa/issues/invalid/`).
 - [ ] For every issue with `status: reproduced`, the `poc:` field **MUST** point to a test file in the **project's codebase** (not under `.qa/`) and the POC section **MUST** show `Test status: GREEN (passing)`.
 
 ## Step 4: Investigation
@@ -91,37 +135,24 @@ This step is delegated to a single **explorer** subagent. The explorer runs the 
 
 ### Iteration
 
-1. You **MUST** run `scripts/query-issues.sh reproduced` from the project root.
-2. If the output is empty, the **LOOP EXIT** condition is met — proceed to the VERIFY block below.
-3. For each returned path, you **MUST** read the file to obtain its full content and frontmatter.
-4. Pick up to 5 paths from the query output (if there are more than 5, the remaining ones will be handled in the next loop iteration). For each picked path, you **MUST** spawn one investigator agent with `model: "opus"`. All spawns in this iteration **MUST** be **PARALLEL**.
-   - You **MUST** read `agents/investigator.md`.
-   - You **MUST** substitute placeholders per issue:
-     - `{{ISSUE}}` — full content of the issue file (including POC results)
-     - `{{ISSUE_PATH}}` — filesystem path to the issue file
-     - `{{REFERENCES_DIR}}` — path to `references/` directory (the issue's `docs` field tells the agent which reference applies)
-5. You **MUST** wait for every investigator agent in this iteration to complete.
-6. Return to step 1. The loop **MUST** re-run the query.
+1. You **MUST** run `scripts/query-issues.sh reproduced {{SEVERITIES}}` from the project root (reusing `{{SEVERITIES}}` from Step 3). Each line of stdout is the path to an issue file with `status: reproduced` under one of the selected severities. If the output is empty → **LOOP EXIT**.
+2. Spawn one investigator agent per returned path in **PARALLEL** and wait for all of them to finish. Use this prompt template for each agent:
 
-**LOOP EXIT:** `scripts/query-issues.sh reproduced` returns an empty output.
+```
+Your instructions are in agents/investigator.md - read it.
+The issue is {{ISSUE_PATH_FROM_QUERY}}
+```
+
+3. Return to step 1. Do not assume the set of reproduced issues stayed the same — the loop **MUST** re-run the query.
+
+**LOOP EXIT:** `scripts/query-issues.sh reproduced {{SEVERITIES}}` returns an empty output.
 
 **VERIFY** (after the loop exits):
 
-- [ ] `scripts/query-issues.sh reproduced` is empty — no issue has `status: reproduced`.
-- [ ] Every issue that was reproduced now has `status: known`, `status: confirmed`, or `status: challenged`.
+- [ ] `scripts/query-issues.sh reproduced {{SEVERITIES}}` is empty — no issue of a selected severity has `status: reproduced`.
+- [ ] Every issue of a selected severity that was reproduced now has `status: known`, `status: confirmed`, or `status: challenged`.
 
-## Step 5: Process Tech-Writer Tickets
-
-1. You **MUST** list `.qa/tickets/tw-*.md`.
-2. If no tickets exist, you **SHOULD** skip to Step 6.
-3. You **MUST** read `agents/tech-writer.md` once (shared across all spawns in this step).
-4. Process tickets in batches of up to 5. For each batch, you **MUST** spawn one tech-writer agent per ticket with `model: "sonnet"`. Spawns within a batch **MUST** be **PARALLEL**. Wait for every agent in the batch to complete before starting the next batch. Repeat until every ticket listed in step 1 has been processed.
-
-**VERIFY**:
-
-- [ ] Every `.qa/tickets/tw-*.md` ticket that existed at the start of this step has been marked done by its tech-writer agent (per the tech-writer spec). Any ticket still open **MUST** be surfaced in the Step 7 summary as a warning.
-
-## Step 6: Final Verification
+## Step 5: Final Verification
 
 Completeness check across all issues.
 
@@ -137,11 +168,11 @@ Completeness check across all issues.
 - [ ] Every issue with `status: confirmed` has a non-empty `poc:` field pointing to a test file in the project's codebase.
 - [ ] If any condition above fails, report the specific issue file(s) and **STOP**.
 
-## Step 7: Report Summary
+## Step 6: Report Summary
 
 You **MUST** tell the user:
 
-- **Coverage**: how many targets reviewed, how many source files annotated (from the explorer's final report).
+- **Coverage**: how many targets reviewed, how many source files annotated
 - **Issues found**: total count (from `scripts/query-issues.sh --counts`).
 - **Breakdown by final status**:
   - `confirmed` — real, verified bugs (list each with severity, title, file, and POC link)

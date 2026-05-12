@@ -7,6 +7,49 @@ description: "Explore and learn about a software project — discover its toolch
 
 You are an orchestrator. You do not do research yourself — you spawn specialized agents with fresh context to do focused work, then coordinate their results.
 
+## Workflow
+
+```dot
+digraph qa_onboarding {
+    rankdir=TB;
+    node [fontsize=10];
+
+    start            [shape=box     label="qa-onboarding invoked"];
+    qa_exists        [shape=diamond label=".qa/ directory exists?"];
+    init             [shape=box     label="Run scripts/init.sh\n(creates .qa/ structure + initial tickets)"];
+    open_human       [shape=diamond label="Any .qa/tickets/human-*.md\nwith Status: open?"];
+    stop_open        [shape=box style=filled fillcolor=lightcoral label="Report tickets, STOP\n(user resolves, re-runs skill)"];
+    resolved_human   [shape=diamond label="Any human ticket marked\nStatus: resolved?"];
+    cleanup_resolved [shape=box     label="Delete resolved ticket(s)\n(toolchain validator re-runs below)"];
+    spawn            [shape=box     label="Step 2: spawn in PARALLEL\n- toolchain-validator (opus)\n- one tech-writer per open tw-*.md ticket\n  (sonnet for testing/dependencies, opus for product/architecture)"];
+    wait_all         [shape=box     label="Wait for all agents to finish"];
+    new_human        [shape=diamond label="Any human-*.md tickets\ncreated during this run?"];
+    stop_new         [shape=box style=filled fillcolor=lightcoral label="Report tickets, STOP"];
+    gaps             [shape=diamond label="Any .qa/knowledge/<cat>/index.md\nstill empty / heading-only?"];
+    warn             [shape=box     label="Warn user about empty categories"];
+    summary          [shape=box style=filled fillcolor=lightgreen label="Step 3: report summary\n(toolchain status, populated knowledge,\nremaining tickets)"];
+
+    start -> qa_exists;
+    qa_exists -> init [label="no (first run)"];
+    qa_exists -> open_human [label="yes (re-run)"];
+    init -> spawn;
+    open_human -> stop_open [label="yes"];
+    open_human -> resolved_human [label="no"];
+    resolved_human -> cleanup_resolved [label="yes"];
+    resolved_human -> spawn [label="no"];
+    cleanup_resolved -> spawn;
+    spawn -> wait_all;
+    wait_all -> new_human;
+    new_human -> stop_new [label="yes"];
+    new_human -> gaps [label="no"];
+    gaps -> warn [label="yes"];
+    gaps -> summary [label="no"];
+    warn -> summary;
+}
+```
+
+The diagram is the index. The numbered steps below are the contract — every diamond and box has a corresponding instruction. Do not skip a node.
+
 ## When to Run
 
 - First time on a new project (no `.qa/` directory)

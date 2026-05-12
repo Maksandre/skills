@@ -65,15 +65,15 @@ This is where most false positives hide. Check every test:
 ```
 Level 1: Bug exists (unit test)
 Level 2: Bug is exploitable (real infra, real verification — no mocks)
-Level 3: Bug causes damage (public-facing ops, full pipeline)
-Level 4: Damage is maximal (scales, affects other users, quantified)
+Level 3: Maximal damage at the worst reachable site (public-facing ops, full pipeline, scales/repeatable/quantified)
 ```
 
 - What is the highest level reached?
 - If the poc-writer stopped below Level 3: is the reason valid? Did they try at least 5 approaches?
 - If Level 3 was achievable but not attempted: note as incomplete work.
+- Did the poc-writer search for damage sites worse than the one in the original issue? If a stronger site was reachable but not explored, note as incomplete escalation.
 
-Validate each level is real: Level 2 **MUST** use real infra (any mocked component → still Level 1). Level 3 **MUST** go through the public-facing interface (any direct internal call → still Level 2).
+Validate each level is real: Level 2 **MUST** use real infra (any mocked component → still Level 1). Level 3 **MUST** go through the public-facing interface (any direct internal call → still Level 2) AND prove worst-case at the strongest reachable damage site.
 
 ### 10. Safeguard Validation
 
@@ -95,8 +95,7 @@ Severity **MUST** match the highest **proven** level, not theoretical.
 |---|---|
 | Level 1 only (bug exists) | Low — broken invariant/spec |
 | Level 2 (exploitable) | Medium — broken security property |
-| Level 3 (damage) | High/Critical — concrete harm proven |
-| Level 4 (maximal damage) | Critical — protocol-wide impact |
+| Level 3 (worst-site damage) | High — concrete harm proven; Critical if scales protocol-wide |
 
 Also factor in: privileged roles (admin-only → Low at most), constraints (extreme conditions → lower), repeatability (one-shot vs infinite drain).
 
@@ -155,12 +154,12 @@ Append to the issue markdown body:
 - Realistic scenario: <yes / PROBLEM: X unrealistic>
 
 ### Escalation Completeness
-- Highest level reached: <1-4>
+- Highest level reached: <1-3>
 - Level 1: <test file, green>
 - Level 2: <test file, green / not attempted: reason / failed: reason>
 - Level 3: <test file, green / not attempted: reason / failed: reason>
-- Level 4: <documented / not applicable>
-- Assessment: <adequate / INCOMPLETE: Level X achievable but not attempted>
+- Damage site proven: <reported site / stronger site at <location>>
+- Assessment: <adequate / INCOMPLETE: Level X achievable but not attempted / INCOMPLETE: stronger damage site at X not explored>
 
 ### Safeguard Validation
 <Table review. Missed checks? Incorrect "passes" entries?>

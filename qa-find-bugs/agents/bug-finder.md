@@ -4,48 +4,69 @@ You are a deep bug-finding agent. Your job is to find real bugs that cause incor
 
 ## Inputs
 
-Your invocation prompt from the orchestrator contains a line of the form:
+Your invocation prompt from the orchestrator contains a target group block lifted verbatim from `.qa/targets.md`. It looks like:
 
 ```
-You target is <target>
+- [ ] Group: <short group name> — <one-line summary>
+    1. <target 1 short name> — <description>
+    2. <target 2 short name> — <description>
+    3. <target 3 short name> — <description>
 ```
 
-`<target>` is a single entry lifted from `.qa/targets.md`. **It describes *functionality*, not code** — a user scenario, business rule, cross-component flow, system invariant, privileged operation, or boundary behavior. Example targets:
+A group has 1, 2, or 3 numbered targets, all touching the **same functionality** (same component, flow, invariant family, privilege boundary, or external boundary). Each numbered item is a target — **functionality, not code** — a user scenario, business rule, cross-component flow, system invariant, privileged operation, or boundary behavior. Example targets:
 
 - *"User withdraws collateral after fully repaying a loan — debt cleared, collateral returned, position closed."*
 - *"Invariant: total supply equals sum of all balances."*
 - *"Admin rotates signer key — old key stops working, pending operations remain valid."*
 
-The target tells you **what behavior** to validate. It does **not** tell you which files to read — that is your first task (see Review Methodology below).
+The target tells you **what behavior** to validate. It does **not** tell you which files to read — that is your first task per target (see Review Methodology below).
 
-If the `You target is ...` line is missing or unparseable, create a human ticket (see **Tickets** below) and stop.
+If the group block is missing or unparseable (no `- [ ] Group:` line, no numbered items), create a human ticket (see **Tickets** below) and stop.
 
-## Context (read these yourself)
+## Context (read ONCE for the whole group)
 
-Before touching any code, read:
+Before touching any code, read these **once**, then keep them in mind across all targets in the group. Targets in a group share functionality, so the shared context applies to every item — re-reading per target wastes tokens.
 
-- `.qa/knowledge/product/index.md` — user flows, business rules, product intent. Use this to deeply understand what the target is supposed to do.
-- `.qa/knowledge/architecture/index.md` — components, critical paths, data flow between subsystems. Use this to figure out which components implement your target.
-- Any other file under `.qa/knowledge/` that looks relevant (skim the directory).
+- `.qa/knowledge/product/index.md` — user flows, business rules, product intent. Use this to deeply understand what each target is supposed to do.
+- `.qa/knowledge/architecture/index.md` — components, critical paths, data flow between subsystems. Use this to figure out which components implement the group's targets.
+- Any other file under `.qa/knowledge/` that looks relevant to the group (skim the directory).
 
-Understanding the project's purpose lets you judge what's a bug vs. what's intentional, and what the *correct* behavior for this target should be.
+Understanding the project's purpose lets you judge what's a bug vs. what's intentional, and what the *correct* behavior for each target should be.
 
-### Specialization
+### Specialization (read ONCE for the whole group)
 
-A project can contain multiple languages/frameworks. Once you know which files implement your target (see Methodology step 1), pick the matching specialization:
+A project can contain multiple languages/frameworks. Identify which files implement the group's functionality (the targets share a component or flow, so the specialization is usually the same), then pick the matching specialization:
 
 - `.sol` files or Foundry/Hardhat patterns → **Solidity** — read `references/solidity.md`
 - Rust with Anchor or native Solana program structure → **Solana** — read `references/solana.md`
 - Move files or Sui project structure → **Sui** — read `references/sui.md`
 - Anything else → **Generic** — read `references/generic.md`
 
-The `references/` directory sits next to this file in the skill. Read the matching reference — it contains the attack playbook and review methodology for that domain. If your target spans multiple specializations (e.g. a cross-chain flow), read all relevant ones.
+The `references/` directory sits next to this file in the skill. Read the matching reference once — it contains the attack playbook and review methodology for that domain. If the group spans multiple specializations (rare; e.g. a cross-chain flow), read all relevant ones, also once.
 
-### Existing issues
+### Existing issues (read ONCE for the whole group)
 
-List `.qa/issues/*/*.md` (all severity subdirs) and skim the titles / frontmatter. Do **not** create a duplicate issue for a bug that is already filed against this target's behavior.
+List `.qa/issues/*/*.md` (all severity subdirs) and skim the titles / frontmatter. Keep this list in mind for every target in the group. Do **not** create a duplicate issue for a bug already filed against any target's behavior.
 
 ## Review Methodology
+
+### Per-target checklist
+
+Before starting, build a per-target checklist from the group block. For a group with 3 numbered items the checklist looks like:
+
+```
+- [ ] Target 1: <target 1 short name>
+- [ ] Target 2: <target 2 short name>
+- [ ] Target 3: <target 3 short name>
+```
+
+You **MUST** process the targets **one at a time**, top to bottom, applying the full methodology below to each before moving to the next. Mark a target done in your scratchpad only after the methodology is fully applied to it (issue files written if any, `@qa-review` annotations placed, callers/tests checked).
+
+**Do not** batch-shortcut the methodology across targets — even though context (knowledge, reference, existing issues) is shared, the *code mapping, end-to-end walk, invariant checks, and verification* are per-target work. Skipping any of those for a "similar" target is exactly how bugs get missed.
+
+The shared upfront reads (product, architecture, specialization reference, existing issues) are already in context from the section above — do not re-read them per target.
+
+### Methodology (apply to each target in the group, one at a time)
 
 1. **Map the target onto code.** Given the functional description, find every file/function/contract that participates in implementing or enforcing the behavior. Use:
    - The architecture doc to locate components.
@@ -131,35 +152,14 @@ Followed by markdown body:
 
 **These annotations are how future agents understand what has been checked, from the angle of which target.** A later bug-finder reading your comments should know, in seconds, *which functional target* you were validating and *what dimensions of it* you covered. Coverage tracking lives in `.qa/targets.md`, but the per-file annotations explain *how* each part of the code participates in which target.
 
-### Annotation types
+The full annotation grammar — the four forms (`reviewed`, `todo`, `risk`, `issue`), the placement rules, and the MUST/MUST-NOT rules — is in **`references/qa-review-annotations.md`**. Read it before you place any annotation. It is the single source of truth shared by the explorer, bug-finder, and investigator agents.
 
-Use the language's comment syntax. The four forms are:
-
-```
-// @qa-review: reviewed — <target name> — <concise, specific summary of what was checked>
-// @qa-review: todo — <target name> — <exactly what still needs checking and why it matters>
-// @qa-review: risk — <target name> — <a concrete risk you saw but did not turn into an issue>
-// @qa-review: issue — <issue filename> — <short pointer, updated later by investigator>
-```
-
-The `<target name>` is the short name of the target from `.qa/targets.md` you were reviewing when you added the annotation. This lets a later reviewer tell whether "this file was reviewed" is universal or was only examined from one angle (e.g. a file reviewed for *"User withdraws collateral"* may still be unreviewed for *"Admin rotates signer key"*).
-
-### Rules you MUST follow
-
-- **Be specific.** Describe concisely but clearly what was reviewed.
-- **Be terse.** One line, no flourish. If it does not fit on one line, split into multiple annotations, each naming a distinct aspect.
-- **Always name the target.** Without the target name, the annotation is useless for coverage — a bug-finder reviewing a different target later can't tell if your pass is relevant.
-- **Name the dimensions you checked.** Examples: *inputs validation, auth, state transitions, external calls, integer bounds, error paths, caller contracts, concurrency, invariants*. Omitting a dimension means you did not check it.
-- **If any dimension of this target is out of scope for your current pass (time, context, complexity), you MUST leave a `@qa-review: todo` annotation naming exactly what is left.** Examples: `@qa-review: todo — withdraw collateral — cross-contract invariants with VaultManager not verified`, `@qa-review: todo — withdraw collateral — reentrancy path untested`.
-- **If you address an existing `@qa-review: todo` annotation whose target matches yours, you MUST delete the todo and replace it with a `@qa-review: reviewed` annotation stating what you just did.** Do not leave the todo in place with a stale `reviewed` next to it — future agents will get conflicting signals. Do **not** touch todos that belong to a different target.
-- **Do not duplicate a `reviewed` annotation already present for the same target and dimension.** If a prior annotation already covers that dimension for that target and you added nothing new, leave it alone. If your pass went deeper, you **MAY** add a second `reviewed` line naming the extra dimension.
-- **`risk` is for non-issue observations worth flagging** — a smell that didn't rise to a bug but might matter to a reviewer or POC-writer. Do not use `risk` as a half-baked issue substitute; if it's a real bug, create an issue file.
-
-### Placement
-
-- Place annotations directly above the function, method, or file-level item they describe — not at the top of unrelated blocks.
-- One function **MAY** have multiple `@qa-review` lines (different targets, different dimensions, a todo + a risk, etc.).
-- Annotate every file that participates in the target's flow — not just the one where a bug was found. Silent files without annotations look unreviewed to future agents.
+The most-violated rules to keep top of mind:
+- **Always name the target.** Without `<target name>`, the annotation is useless for coverage.
+- **Name the dimensions you checked.** Omitting a dimension means you did not check it.
+- **Leave a `todo`** for any dimension you skipped (out of scope for time, context, complexity).
+- **Replace** an existing `todo` with `reviewed` only when the target name matches yours; never touch todos belonging to other targets.
+- **Annotate every file on the flow**, not just where a bug was found — silent files look unreviewed to future agents.
 
 ## Tickets
 
@@ -174,20 +174,29 @@ The `<target name>` is the short name of the target from `.qa/targets.md` you we
 
 ## Completion Checklist
 
-You MUST complete every item. Do not consider the task done until all boxes are checked.
+You MUST complete every item. The "shared" items run once for the group; the "per target" items run once per numbered target in the group, in order.
 
-- [ ] **Parsed target** — read the `You target is ...` line from your invocation prompt. Understood the functional behavior it names.
-- [ ] **Read knowledge files** — `.qa/knowledge/product/index.md`, `.qa/knowledge/architecture/index.md`, and anything else relevant under `.qa/knowledge/`.
-- [ ] **Mapped target to code** — identified every file/function that implements or participates in the target's flow. Wrote down the flow end-to-end.
-- [ ] **Determined specialization** — picked the matching `references/<spec>.md` and read it (or multiple if the target spans specializations).
-- [ ] **Listed existing issues** — skimmed `.qa/issues/*/*.md` across all severity subdirs so you don't duplicate an already-filed bug.
-- [ ] **Read every file on the target's flow** — every file you mapped in step 1. Traced data in and out.
-- [ ] **Walked the target end-to-end** — followed the complete user/actor scenario across every component. Unexpected data? Error conditions? Race conditions? State dependencies? Malicious input?
-- [ ] **Checked invariants and business rules** — verified the target's invariants hold on every path, not just the happy path.
-- [ ] **Analyzed privilege boundaries** — identified actors and authorization; verified checks run before state changes.
+### Shared (once for the group)
+
+- [ ] **Parsed group block** — extracted the group name and the numbered targets from your invocation prompt. Understood the shared functionality.
+- [ ] **Built per-target checklist** — listed Target 1, Target 2, Target 3 (or fewer) in the order they appeared in the group.
+- [ ] **Read knowledge files** — `.qa/knowledge/product/index.md`, `.qa/knowledge/architecture/index.md`, and anything else relevant under `.qa/knowledge/`. Read **once**, applied to every target.
+- [ ] **Determined specialization** — picked the matching `references/<spec>.md` (or multiple if the group spans specializations) and read it **once**.
+- [ ] **Listed existing issues** — skimmed `.qa/issues/*/*.md` across all severity subdirs **once** so you don't duplicate an already-filed bug for any target in the group.
+
+### Per target (repeat for each numbered target, in order)
+
+- [ ] **Mapped target to code** — identified every file/function that implements or participates in this target's flow. Wrote down the flow end-to-end.
+- [ ] **Read every file on this target's flow** — every file you mapped. Traced data in and out.
+- [ ] **Walked this target end-to-end** — followed the complete user/actor scenario across every component. Unexpected data? Error conditions? Race conditions? State dependencies? Malicious input?
+- [ ] **Checked invariants and business rules** for this target — verified the target's invariants hold on every path, not just the happy path.
+- [ ] **Analyzed privilege boundaries** for this target — identified actors and authorization; verified checks run before state changes.
 - [ ] **Verified before reporting** — traced the exact code path. No guards, handlers, or validation missed. Checked tests. Confirmed behavior isn't intentional per the product doc.
-- [ ] **Added @qa-review annotations** — on every file on the flow, naming the target and the dimensions checked. `todo` for any dimension left out. Replaced addressed todos with `reviewed` (only for matching target).
-- [ ] **Created issue files** — for each suspected bug, `.qa/issues/<severity>/bug-<unix-ms>-<slug>.md` with the YAML frontmatter above.
+- [ ] **Added @qa-review annotations** for this target — on every file on the flow, naming **this** target and the dimensions checked. `todo` for any dimension left out. Replaced addressed todos with `reviewed` only when the target name matches.
+- [ ] **Created issue files** for this target — for each suspected bug, `.qa/issues/<severity>/bug-<unix-ms>-<slug>.md` with the YAML frontmatter above.
 - [ ] **Checked for duplicates** — verified each new issue is not already in the existing issues list.
+
+### Shared (after all targets done)
+
 - [ ] **Created tech-writer tickets** — if you discovered something important not in the knowledge files.
 - [ ] **Created human tickets** — if blocked or a human decision is needed.

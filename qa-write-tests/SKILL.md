@@ -9,6 +9,108 @@ You are an orchestrator. Follow the checklist below from top to bottom. Complete
 
 You never read source code. You never write code. You never run tests. You never compose commands. All of that is done by agents. You only read `.qa/` files, spawn agents with filled placeholders, run `.qa/scripts/*` scripts, and talk to the user.
 
+## Workflow
+
+```dot
+digraph qa_write_tests {
+    rankdir=TB;
+    node [fontsize=10];
+
+    start          [shape=box     label="qa-write-tests invoked"];
+    preflight      [shape=box     label="Preflight:\ntoolchain index OK/PARTIAL,\ntesting index has content,\ntest.sh + build.sh exist,\ncredo.md exists,\nno open human tickets"];
+    pf_ok          [shape=diamond label="All preflight checks pass?"];
+    stop_pf        [shape=box style=filled fillcolor=lightcoral label="Tell user the cause, STOP\n(usually: run qa-explore first,\nor resolve human tickets)"];
+
+    s1_read        [shape=box     label="Step 1: read .qa/test-plan.md"];
+    s1_state       [shape=diamond label="test-plan.md state?"];
+    s1_ask         [shape=box     label="Ask user: regenerate test plan?"];
+    s1_ans         [shape=diamond label="user says regenerate?"];
+
+    s2_analyst     [shape=box     label="Step 2: spawn test-analyst\n(no placeholders), wait,\npresent summary"];
+    s2_gate        [shape=diamond label="User approves test plan?\n(blocking wait)"];
+    s2_reread      [shape=box     label="Re-read .qa/test-plan.md\n(user may have edited)"];
+
+    s3_parse       [shape=box     label="Step 3: extract each\n'Recommended Test Type' section\n(headings + target areas + verify + risks)"];
+    s3_designers   [shape=box     label="Spawn one test-designer (sonnet)\nper test type, PARALLEL,\nwait for all"];
+    s3_gate        [shape=diamond label="User approves test cases?\n(blocking wait)"];
+    s3_reread      [shape=box     label="Re-read .qa/test-plan.md"];
+
+    s4_collect     [shape=box     label="Step 4: collect all - [ ] items\n(grouped by test type)"];
+    s4a_required   [shape=diamond label="4a: infra section\nlists requirements?"];
+    s4a_script     [shape=diamond label="infra-start.sh exists\nand runs OK?"];
+    s4a_stop       [shape=box style=filled fillcolor=lightcoral label="Create human-infra-*.md ticket,\nSTOP"];
+
+    s4_loop        [shape=box     label="4b-4d (LOOP):\nselect up to 8 - [ ] items\nfrom the same test type\n(1 agent = 1 item, never combine)"];
+    s4_remain      [shape=diamond label="Any - [ ] items remain?"];
+    s4_writers     [shape=box     label="Spawn N test-writer (sonnet)\nin PARALLEL, wait for all"];
+    s4_validators  [shape=box     label="Spawn validator (opus)\nper green test, PARALLEL,\nwait for all"];
+    s4_verdict     [shape=diamond label="Any fail verdicts?"];
+    s4_attempts    [shape=diamond label="Failed item hit\n3 attempts without green?"];
+    s4_skip        [shape=box     label="Mark - [~] — skipped: <reason>\n(orchestrator only writes this)"];
+    s4_retry       [shape=box     label="Re-spawn test-writer with\nvalidator feedback appended"];
+
+    s4e            [shape=box     label="4e: spawn test-refactorer (sonnet)\nwith all green test files,\nwait for completion"];
+    s4f            [shape=diamond label="4f: infra was started in 4a?"];
+    s4f_stop       [shape=box     label="Run infra-stop.sh\n(warn if missing)"];
+
+    s5            [shape=diamond  label="Step 5: any tw-*.md tickets?"];
+    s5_writers    [shape=box      label="Spawn tech-writer agents\nto process tickets"];
+
+    s6            [shape=box style=filled fillcolor=lightgreen label="Step 6: report stats\n(tests written, green/skipped,\nbugs, tickets, all-covered = YES)"];
+
+    start -> preflight -> pf_ok;
+    pf_ok -> stop_pf [label="no"];
+    pf_ok -> s1_read [label="yes"];
+
+    s1_read -> s1_state;
+    s1_state -> s2_analyst [label="not exist"];
+    s1_state -> s4_collect [label="has - [ ] items"];
+    s1_state -> s3_parse   [label="headings only"];
+    s1_state -> s1_ask     [label="all - [x] / - [~]"];
+    s1_ask -> s1_ans;
+    s1_ans -> s2_analyst [label="yes"];
+    s1_ans -> s6        [label="no"];
+
+    s2_analyst -> s2_gate;
+    s2_gate -> s2_analyst [label="not yet"];
+    s2_gate -> s2_reread  [label="approved"];
+    s2_reread -> s3_parse;
+
+    s3_parse -> s3_designers -> s3_gate;
+    s3_gate -> s3_designers [label="not yet"];
+    s3_gate -> s3_reread    [label="approved"];
+    s3_reread -> s4_collect;
+
+    s4_collect -> s4a_required;
+    s4a_required -> s4a_script [label="yes"];
+    s4a_required -> s4_loop    [label="None / missing"];
+    s4a_script -> s4a_stop [label="no"];
+    s4a_script -> s4_loop  [label="yes"];
+
+    s4_loop -> s4_remain;
+    s4_remain -> s4e        [label="no (LOOP EXIT)"];
+    s4_remain -> s4_writers [label="yes"];
+    s4_writers -> s4_validators -> s4_verdict;
+    s4_verdict -> s4_loop     [label="no — next iteration"];
+    s4_verdict -> s4_attempts [label="yes"];
+    s4_attempts -> s4_skip   [label="yes"];
+    s4_attempts -> s4_retry  [label="no"];
+    s4_skip -> s4_loop  [label="next iteration"];
+    s4_retry -> s4_validators [label="re-validate"];
+
+    s4e -> s4f;
+    s4f -> s4f_stop [label="yes"];
+    s4f -> s5      [label="no"];
+    s4f_stop -> s5;
+
+    s5 -> s5_writers [label="yes"];
+    s5 -> s6        [label="no"];
+    s5_writers -> s6;
+}
+```
+
+The diagram is the index. The detailed prose below is the contract. Every diamond, every LOOP EXIT, every STOP, and every "WAIT for user approval" corresponds to specific instructions in the steps that follow — do not skip a node, do not reorder, do not exit the 4b–4d loop early.
+
 ---
 
 ## Preflight

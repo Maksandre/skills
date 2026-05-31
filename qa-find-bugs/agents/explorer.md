@@ -88,6 +88,8 @@ Within `<scope>`:
 - **Fallback / error paths** — `try/catch`, default branches, timeouts, retry logic, `unwrap_or`, `?? null`. Behaviors on the error path are often undocumented and high-risk — they become boundary-behavior targets.
 - **Invariants in code** — `require`/`assert`/`invariant` statements, type constraints, `impl Drop`, post-conditions. Each is a candidate invariant target.
 
+**Trace call-graphs into out-of-scope dependencies.** When an in-scope entry point reaches into a library, inherited base contract, helper module, or other out-of-scope file, follow the call. Bugs concentrate at the seam between in-scope code and what it delegates to; the assumption "in-scope code consumes this safely" often fails on inspection. The out-of-scope file does not become a target on its own (it is not what the user asked you to review), but the *in-scope behavior that depends on it* is — formulate the target around the in-scope flow and let the bug-finder check what happens on the dependency side. Place a note in the target description naming the dependency so the bug-finder knows to follow.
+
 For each finding, ask: *what is the user-visible or system-level behavior this code implements?* That answer is the candidate target.
 
 You **MAY** read, grep, and glob the code freely at this stage. You **MUST NOT** modify anything.
@@ -98,10 +100,12 @@ Grep the codebase within `<scope>` for `@qa-review:` annotations. They are how p
 
 The annotation grammar (`reviewed` / `todo` / `risk` / `issue` forms and their semantics) is in `references/qa-review-annotations.md`. The "How the explorer mines annotations" section in that reference is the canonical guide for this step. In short, look for:
 
-- **`todo` annotations** whose target is already checked-off in `.qa/targets.md` → re-target focused on the missing dimension (e.g. *"Withdraw collateral — verify cross-contract invariant with VaultManager"*).
-- **`risk` annotations** whose scenario isn't yet listed in `.qa/targets.md` → emit as a new target.
-- **Files with zero annotations** that touch entry points, privilege checks, or state-mutation hotspots from step 2 → never-reviewed; formulate targets that force their review.
-- **Targets listed as checked in `.qa/targets.md`** whose supporting code has no `reviewed` annotations naming them → suspicious coverage claim; emit a re-review target.
+- **`todo`** whose target is checked-off → re-target the missing dimension.
+- **Every `risk`** → one re-evaluation target per risk, citing `<file>:<line>`. Suppress only on exact `<file>:<line>` match in an existing target. Scenario-name match does **not** suppress.
+- **Files with zero annotations** touching entry points / privilege checks / state hotspots → emit a target.
+- **Checked targets with no matching `reviewed` annotations** → re-review target.
+
+**Before printing the final line:** grep `@qa-review: risk` and `@qa-review: todo` in scope. Every match must be quoted by `<file>:<line>` in an existing or just-appended target, or you missed it.
 
 ### 4. Synthesize candidates into functional targets
 
@@ -165,6 +169,13 @@ A group of one target still uses this structure (one `- [ ]` line, one indented 
 
 Keep group names and target names short and unique — bug-finders will use the **target name** (not the group name) as the `<target name>` in their `@qa-review` annotations. Each numbered item description must give a bug-finder enough to trace the flow in code.
 
+**Named hypotheses bind the bug-finder.** When you have a concrete suspicion about a specific behavior, phrase it as a *question to verify* (not as a found bug — you don't find bugs, you point at where to look). The bug-finder then owes you either an issue file confirming the hypothesis or a `@qa-review: reviewed` with a citation showing the specific guard that disproves it.
+
+- Good (suspicion-shaped): *"does function X silently catch reverts and return 0?"*, *"is metadata Y bound to the signed hash?"*, *"do boundary-second checkpoints qualify for the previous snapshot?"*
+- Avoid (finding-shaped): *"function X silently catches reverts and returns 0"*, *"metadata Y is unbound"* — these read as confirmed bugs, which is bug-finder territory.
+
+When you just want a dimension checked without a concrete suspicion, write an open prompt instead (*"verify snapshot semantics on epoch transition"*). Both forms are valid — choose deliberately.
+
 If the file did not exist, create it with a top-level heading `# Review Targets` followed by the checklist.
 
 ## Output
@@ -189,5 +200,6 @@ The most-often missed:
 
 - [ ] Scope parsed from the `The scope is ...` line in the invocation prompt.
 - [ ] No targets-as-files emitted (no directory, contract, file, or function names in target lines).
+- [ ] Every `@qa-review: risk` / `todo` in scope is quoted by `<file>:<line>` in some target (verified by grep, not memory).
 - [ ] Tickets created if blocked (`human-*`) or knowledge base is thin (`tw-*`).
 - [ ] Final stdout line is exactly `No new targets` or `New target groups: <G> (<T> targets)`, with nothing after it.

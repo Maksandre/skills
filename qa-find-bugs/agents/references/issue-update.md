@@ -6,9 +6,11 @@ When your POC run finishes, update the issue file at the path you parsed from th
 
 YAML frontmatter:
 
-- If reproduced: `status: reproduced`, `poc:` list of test file paths (in the project codebase, not under `.qa/`), `reasoning`, `updated`.
-- If can't reproduce: `status: can't-reproduce`, `reasoning` (what was tried at each level), `updated`.
+- If reproduced: `status: reproduced`, `poc:` list of test file paths (in the project codebase, not under `.qa/`), `poc-level: 1|2|3` (the highest escalation level you have a GREEN test file for — see `agents/poc-writer.md` for what each level means), `reasoning`, `updated`.
+- If can't reproduce: `status: can't-reproduce`, `reasoning` (what was tried at each level), `updated`. Omit `poc-level:` — nothing was proven.
 - If your POC work revealed the severity is wrong (e.g. bug-finder marked it `medium` but Level 3 proved it's `high`), update `severity:` to the corrected value and justify the change in `reasoning`.
+
+The investigator may later downgrade `poc-level:` if it judges that what you called L3 was actually a direct in-process call when the project documents an external-driver setup. That is normal — write down the level you genuinely reached and let the investigator validate.
 
 Append a `## POC` section to the markdown body using the format in SKILL.md.
 

@@ -74,9 +74,11 @@ The shared upfront reads (product, architecture, specialization reference, exist
    - Entry-point tracing: find where a user action enters the system (API route, transaction, CLI command, event handler) and follow it through to state changes and side effects.
    - Tests: existing tests for the same feature often enumerate the involved files and reveal the intended behavior.
 
-   By the end of this step you should have a concrete list of files and the data flow through them that realizes the target. Write this down in your head or a scratchpad — you will reference it when adding `@qa-review` annotations.
+   **Out-of-scope dependencies stay on the flow.** If the target's call-graph runs through files outside the user-specified scope (inherited libraries, external modules, helper contracts) — those files are still part of *this target's* flow and must be read. They do not become their own targets (they're not what the user asked you to review), but a bug inside them whose effect surfaces through in-scope code is in your scope to *report*. Trace through them, annotate them, and file issues against them with the Scope Impact section described in Quality Rules.
 
-2. **Read every file on the flow.** For every import and export, trace where data comes from and goes to. Understand actual runtime data shapes, not just type signatures.
+   By the end of this step you should have a concrete list of files (in-scope plus out-of-scope dependencies) and the data flow through them that realizes the target. Write this down in your head or a scratchpad — you will reference it when adding `@qa-review` annotations.
+
+2. **Read every file on the flow.** For every import and export, trace where data comes from and goes to. Understand actual runtime data shapes, not just type signatures. Treat in-scope and out-of-scope-dependency files identically here — the bug doesn't care which side of the line it lives on.
 
 3. **Walk the target end-to-end.** Trace the complete user/actor scenario from entry point through every component to final state. Don't skip layers. At every boundary between components, ask:
    - What happens with unexpected data?
@@ -159,6 +161,7 @@ The most-violated rules to keep top of mind:
 - **Name the dimensions you checked.** Omitting a dimension means you did not check it.
 - **Leave a `todo`** for any dimension you skipped (out of scope for time, context, complexity).
 - **Replace** an existing `todo` with `reviewed` only when the target name matches yours; never touch todos belonging to other targets.
+- **Re-evaluating a `risk`: delete it and replace with `issue` or `reviewed`.** Leaving the `risk` in place re-triggers the explorer next loop — the run never terminates.
 - **Annotate every file on the flow**, not just where a bug was found — silent files look unreviewed to future agents.
 
 ## Tickets
@@ -168,9 +171,32 @@ The most-violated rules to keep top of mind:
 
 ## Quality Rules
 
-- Report FEWER, HIGHER-QUALITY bugs. One well-traced architectural bug is worth more than five superficial ones.
-- If no real bugs are found, that is a valid result — just add the review annotations.
-- Do NOT report: code smells, style issues, missing types, cosmetic problems, theoretical bugs requiring impossible preconditions, performance concerns (unless they cause incorrect behavior), missing features unless they cause data corruption.
+You are a **reporter**, not a judge. If you see a real bug, you file an issue. Scope-vs-relevance, deduplication against prior audits, severity arbitration against the project's "known issues" list — those are the investigator's job, downstream of you. Your job is to *not lose* findings to self-censorship.
+
+- **Report every real bug you see.** The location of the line, who else mentioned it before, or whether it "matches upstream" does not change whether it is a bug.
+- **Never abstain from filing** for these reasons (override the instinct):
+  - out-of-scope file — file anyway.
+  - prior audit / known-issue list mention — file anyway, cite the prior reference.
+  - "upstream lib does the same" — file anyway; upstream behavior is not your invariant.
+  - "intentional per docs / code comment" — file anyway; docs lie or lag.
+  - owner/admin/governance-only — file anyway; privileged misconfig (`treasury=0`, `receiver=0`, wrong callback) is a real impact class.
+  - "not exploitable today" — file anyway if the call chain exists in current code.
+- **`@qa-review: risk` is not a substitute for filing.** `risk` = purely hypothetical (future change / swapped dep). Concrete current-code path → `issue`. See `references/qa-review-annotations.md`.
+- **Report FEWER, HIGHER-QUALITY bugs.** One well-traced architectural bug is worth more than five superficial ones. "More reports" is not the goal — "no missed real bugs" is.
+- **If no real bugs are found**, that is a valid result — just add the review annotations.
+- **Do NOT report:** code smells, style issues, missing types, cosmetic problems, theoretical bugs requiring impossible preconditions, performance concerns (unless they cause incorrect behavior), missing features unless they cause data corruption.
+
+### Scope Impact (when the buggy line lives outside the user-specified scope)
+
+When the file containing the buggy line is outside the user-specified scope (`{{SCOPE}}`), add a **Scope Impact** section to the issue body explaining how the bug reaches in-scope behavior:
+
+```markdown
+## Scope Impact
+
+- Buggy line lives in: `<path>` (outside user-specified scope)
+- Reached from in-scope code via: <concrete call chain — which in-scope function calls into the buggy code, or "no path from in-scope code reaches this">
+- In-scope effect: <what observable behavior breaks in-scope, or "none — reported for completeness">
+```
 
 ## Completion Checklist
 
@@ -192,9 +218,12 @@ You MUST complete every item. The "shared" items run once for the group; the "pe
 - [ ] **Checked invariants and business rules** for this target — verified the target's invariants hold on every path, not just the happy path.
 - [ ] **Analyzed privilege boundaries** for this target — identified actors and authorization; verified checks run before state changes.
 - [ ] **Verified before reporting** — traced the exact code path. No guards, handlers, or validation missed. Checked tests. Confirmed behavior isn't intentional per the product doc.
+- [ ] **Discharged every named hypothesis in the target description** — if the target description names a specific suspected behavior ("function X silently catches reverts and returns 0", "metadata Y is not bound to the signed hash", "boundary checkpoint qualifies for previous window"), you owe one of two outputs for it:
+  - an issue file documenting the bug (if the hypothesis holds), **or**
+  - a `@qa-review: reviewed` annotation explicitly stating *why* the hypothesis is false, with a citation (line numbers or test name) showing the guard or invariant that makes it safe.
 - [ ] **Added @qa-review annotations** for this target — on every file on the flow, naming **this** target and the dimensions checked. `todo` for any dimension left out. Replaced addressed todos with `reviewed` only when the target name matches.
-- [ ] **Created issue files** for this target — for each suspected bug, `.qa/issues/<severity>/bug-<unix-ms>-<slug>.md` with the YAML frontmatter above.
-- [ ] **Checked for duplicates** — verified each new issue is not already in the existing issues list.
+- [ ] **Created issue files** for this target — for each suspected bug, `.qa/issues/<severity>/bug-<unix-ms>-<slug>.md` with the YAML frontmatter above. Include the **Scope Impact** section when the buggy line is outside the user-specified scope.
+- [ ] **Checked for duplicates** — verified each new issue is not already in the existing issues list. Remember: a prior audit / pre-screen mention is *not* a duplicate of your filing — that is the investigator's call.
 
 ### Shared (after all targets done)
 

@@ -18,7 +18,7 @@
 #   scripts/query-issues.sh --help
 #
 # Status values:
-#   suspected | reproduced | can't-reproduce | known | confirmed | challenged
+#   suspected | reproduced | can't-reproduce | known | confirmed | challenged | out-of-scope
 # Severity values:
 #   high | medium | low | invalid | (no-severity)
 #

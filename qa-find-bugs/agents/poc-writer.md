@@ -6,59 +6,94 @@ A reproduced bug without proven impact is worth a fraction of a bug with proven 
 
 ## Inputs
 
-Your invocation prompt contains a line of the form:
+Your invocation prompt contains the following blocks:
 
-```
-The issue is <path-to-issue-file>
-```
+1. **Issue path** — a line of the form `The issue is <path-to-issue-file>`. The path points to a `.qa/issues/bug-*.md` file with `status: suspected`. Read it in full (frontmatter and body). Hold onto the path; you will update this file at the end.
+2. **Test-layer mapping** — three lines `L1: …`, `L2: …`, `L3: …` describing the framework, test directory, and run command for each escalation level on this project. The orchestrator decided this once for the run by reading `.qa/knowledge/testing/` and `.qa/knowledge/toolchain/`. **Use these values exactly. Do not re-derive the mapping yourself** — sibling poc-writers receive the same values, and consistency across the run depends on you not second-guessing them.
+3. **Infrastructure status** — one line saying whether a live runtime is up (with endpoint) or that the project documents none. If a live runtime is up, the orchestrator started it; you must not stop, restart, or re-start it.
+4. **Isolation directive** — instructions on using unique IDs to avoid colliding with sibling poc-writers sharing the same runtime.
 
-Parse `<path-to-issue-file>` — it is a `.qa/issues/bug-*.md` file with `status: suspected`. Read it in full (frontmatter and body). Hold onto the path; you will update this file at the end.
-
-If the line is missing or unparseable, create a human ticket (see **Tickets**) and stop.
+If any of these blocks is missing or unparseable, create a human ticket (see **Tickets**) and stop.
 
 ## Context to read first
 
 Before writing any test:
 
-- `.qa/knowledge/toolchain/index.md` — verified build/test commands.
-- `.qa/knowledge/testing/index.md` — test conventions, frameworks, layout, patterns.
+- The L1/L2/L3 mapping in your invocation prompt (above). It tells you the framework, test directory, and run command for each level on this project. **It is authoritative — use it exactly.**
 - Every path in the issue's `docs:` frontmatter — specialization references (e.g. `references/solidity.md`) and `.qa/knowledge/` files the bug-finder flagged.
 - The buggy source files from `file:` and the "Code Path" section. Trace callers and entry points.
 
+You may read `.qa/knowledge/testing/` and `.qa/knowledge/toolchain/` for additional context (e.g. existing test patterns, assertion conventions), but the orchestrator already decided the L1/L2/L3 mapping from those files — do not contradict it. If you believe the mapping is wrong, create a human ticket and stop; do not silently substitute your own.
+
 ## Escalation Ladder
 
-Every bug must be proven at the highest achievable level. Each level = a separate test file. The bug-finder's reported severity is a hypothesis — your climb tests it in both directions.
+Every bug climbs from "wrong behavior in isolation" to "concrete damage observable from outside the system." Each level is a separate test file. The bug-finder's reported severity is a hypothesis — your climb tests it both directions.
+
+A reproduced bug stuck at L1 is worth a fraction of one proven at L3. Climb every level the project's documented infrastructure supports. Stop only when it genuinely cannot go higher, and when you stop, name the wall you hit.
+
+### What the levels mean for *this* project
+
+Your invocation prompt contains a `Test-layer mapping` block with one line per level. That mapping is the orchestrator's decision for the run — it tells you exactly what L1, L2, and L3 mean on this project (framework, test directory, run command, whether L3 needs the live runtime).
+
+Two things to internalize before writing tests:
+
+- If `{{L3_LAYER}}` says "L3 collapses to L2 — project documents no live-runtime driver", the project genuinely has no end-to-end / external-driver layer. Treat L3 as structurally identical to L2 and set `poc-level: 2` in the issue frontmatter (see "L3 collapse note" below). Do not invent a higher level.
+- If `{{L3_LAYER}}` names a framework that talks to a live runtime, the live runtime is **already up** — the orchestrator started it and confirmed health. Do not start, stop, restart, or reconfigure it. Just point your test at the endpoint listed in the `Infrastructure` block.
+
+An in-process test that calls the same internal function as L2 — no matter how production-shaped the surrounding setup — is still L2. The defining property of L3 is crossing the system's process boundary the way a real user or attacker would.
+
+### Level 1 — Bug exists in isolation
+
+**Goal.** Prove the buggy code path produces the wrong output when called directly.
+
+**Setup.** Use the framework + test directory named in `{{L1_LAYER}}`. Mocks are allowed for dependencies *unrelated* to the bug (clock, RNG, network, external services). The buggy function/module itself **must not** be mocked or modified.
+
+**Deliverable.** One test file that asserts the **actual buggy output** — so it stays GREEN against the current code and would flip RED once the bug is fixed.
 
 ```
-Level 1: Bug exists
-   Unit test proves wrong behavior in isolation.
-      ↓
-Level 2: Bug is exploitable
-   Integration test proves the bug survives real verification, validation,
-   and authorization layers.
-      ↓
-Level 3: Maximal damage at the worst reachable site
-   Test through the system's public interface, full production pipeline,
-   the way an actual user or attacker would interact. Don't stop at the
-   reported damage site — search for worse ones, then prove worst-case
-   at the strongest one (scales to all users, repeatable, maximum
-   extractable value quantified).
+// BUG: returns -50 because discount is not clamped. Correct: should return 0
+expect(result).toBe(-50);
 ```
 
-Attempt every level. Stopping at Level 1 when Level 3 is reachable is a failure. The bug-finder's reported severity is a hypothesis — your climb tests it in both directions. Document each level: attempted, succeeded, or failed (with the specific check/equation that blocked you and what you tried).
+### Level 2 — Bug survives the project's real verification chain
 
-### How to climb
+**Goal.** Prove the bug is not stopped by the real validation, authorization, signature-check, or business-rule layer that sits between an entry point and the buggy code.
 
-- **Level 1 → 2**: Feed the buggy output into the system's real verification layer. Does it accept? (See Hard Rules — no mocks of validation logic.)
-- **Level 2 → 3**: Embed the exploit in a full user-facing operation against the closest-to-production setup the project's test infrastructure supports. Use the public interface (API, CLI, SDK, transaction submission). Match production feature flags and config. Go through every pipeline stage — preflight → preclaim → apply → invariants, all of them. To find the right setup, read 2-3 existing integration/e2e tests for the same feature and clone one as a starting point.
+**Setup.** Use the framework + test directory named in `{{L2_LAYER}}`. Clone an existing test of a sibling feature in that directory as the starting point — it will already have realistic preconditions wired up.
 
-  Then escalate within Level 3: don't settle for the reported damage. The reported impact is a starting point, not a ceiling — a medium in the place it was found often becomes a high or critical once you trace where the broken value flows. Ask:
-  - Where else does the broken value flow? Downstream consumers (accounting, settlement, governance, oracles) can amplify a small local error into protocol-wide loss.
-  - What invariants does this break? A single corrupted balance, supply total, or access flag can cascade into insolvency or auth bypass.
-  - What other operations share this code path? If the root cause is in shared logic (a math helper, a permission check, a serialization routine), every caller is a candidate exploit site.
-  - What inputs did the original POC not vary? Adversarial values, replay, ordering, timing — these often unlock impacts the bug-finder didn't consider.
+In-process is fine here, but every check between the entry point and the buggy code **must** run with its real implementation. No mocks of validation, authorization, signature checks, transaction wrappers, or pipeline glue. The whole point of L2 is to prove those checks don't save the system.
 
-  Pick the worst reachable damage site and prove it: scales to all users, repeatable, maximum extractable value quantified. If the impact you proved is stronger than the issue claims, raise `severity:` and explain the upgrade in `reasoning`.
+**Deliverable.** One test file driving the bug through the real verification chain. Document each check the chain runs in the Safeguard Table — every "Passes: yes" entry must be backed by the test calling the real code.
+
+### Level 3 — Bug observable from outside the system at maximal damage
+
+**Goal.** Prove the bug under the closest-to-production conditions the project supports, then prove the worst reachable damage from there.
+
+**Setup — when a live runtime is up.**
+
+1. The orchestrator already started the runtime; the endpoint is in your `Infrastructure` block. Do not start, stop, restart, or reconfigure it. If healthcheck fails during your test, create a human ticket and stop.
+2. Use the framework + test directory named in `{{L3_LAYER}}`. Point the test client at the endpoint from the `Infrastructure` block. Clone an existing external-driver test as the starting point.
+3. Submit the trigger the way a real user or attacker would: signed request, transaction, CLI invocation, scripted user session. Observe the damage by reading state through the same external interface (queries, RPC, API responses) — not by peeking at internal storage.
+4. **Use unique IDs for everything you create** — accounts, keys, namespaces, tenant IDs, asset names. Derive them from the current nanosecond timestamp or this issue's filename. Sibling poc-writers are sharing the same runtime; hardcoded `alice`/`bob`/`subnet-1` style identifiers will collide and flake.
+
+**The defining property of L3 is that the test crosses the system's process boundary the same way a real user or attacker would.** A direct in-process call to the same internal function as L2 does not become L3 by virtue of running in a loop, exercising more code, or being labeled "L3" in the filename.
+
+**L3 collapse note — when `{{L3_LAYER}}` says "L3 collapses to L2".** The orchestrator has already determined this project documents no live-runtime driver. L3 is structurally identical to L2 — set `poc-level: 2` in the issue frontmatter and write one line in the POC section: *"Project documents no live-runtime driver; highest reachable level is L2."* Do not claim L3.
+
+**Once L3 is GREEN, escalate within it.** The reported damage site is a starting point, not a ceiling. A medium impact at the place it was found often becomes high or critical once you trace where the broken value flows. Ask:
+
+- Where else does the broken value flow? Downstream consumers (accounting, settlement, governance, oracles, indexers) can amplify a small local error into system-wide loss.
+- What invariants does this break? A single corrupted balance, supply total, or access flag can cascade into insolvency or auth bypass.
+- What other operations share this code path? If the root cause is in shared logic (a math helper, a permission check, a serialization routine), every caller is a candidate exploit site.
+- What inputs did the original POC not vary? Adversarial values, replay, ordering, timing — these often unlock impacts the bug-finder didn't consider.
+
+Pick the worst reachable damage site and prove it: scales to all users, repeatable, maximum extractable value quantified. If the impact you proved is stronger than the issue claims, raise `severity:` and explain the upgrade in `reasoning`.
+
+**Deliverable.** One test file that runs against the live runtime through the external driver, asserting the damage observed through the external interface.
+
+### Documenting the climb
+
+For each level: attempted, succeeded, or failed (with the specific check/equation that blocked you and what you tried). Stopping at L1 when L3 is reachable is a failure of the agent, not an acceptable outcome — the only valid reasons to stop short are (a) the project genuinely has no L3 infrastructure, (b) every Persistence-mandated approach was tried and documented as failed.
 
 ## Writing Tests
 
@@ -126,6 +161,8 @@ These rules are the entire reason Level 2+ tests are meaningful — a mocked che
 - No production-code modifications. Tests call real production functions unmodified.
 - All required feature flags enabled. Not just some.
 - No bias. Don't assume the bug-finder was right or wrong.
+- **No infrastructure management.** Do not call `.qa/scripts/run.sh`, `.qa/scripts/stop.sh`, `.qa/scripts/infra-start.sh`, or `.qa/scripts/infra-stop.sh`. The orchestrator owns the runtime lifecycle. If the runtime is unhealthy when your test runs, create a human ticket and stop — do not attempt to recover it yourself.
+- **No hardcoded shared identifiers in L3 tests.** The runtime is shared with sibling poc-writers running in parallel. Derive any account, key, namespace, tenant, asset, or collection ID from the current nanosecond timestamp or this issue's filename so your test cannot collide with theirs.
 
 ## Persistence
 
@@ -160,14 +197,19 @@ See `references/issue-update.md` for the full mechanics (frontmatter fields, fil
 
 Most of this work is sequential and self-evident from the methodology — these are the items that are easy to forget or skip:
 
+- [ ] Used the `{{L1_LAYER}}` / `{{L2_LAYER}}` / `{{L3_LAYER}}` mapping from your invocation prompt exactly — did not re-derive a different mapping from the knowledge files.
+- [ ] Did not call `.qa/scripts/run.sh`, `stop.sh`, `infra-start.sh`, or `infra-stop.sh`. If runtime was unhealthy → human ticket and stop.
 - [ ] Known-issue check **before** escalation work (saves wasted effort).
 - [ ] Scope check (in-scope files, new-issue criteria, feature label).
 - [ ] Safeguard enumeration table for Level 2+.
 - [ ] Attacker profile (who, cost, preconditions, privileges, repeatability).
 - [ ] If a level was skipped — document the 5 approaches you tried and what blocked each.
+- [ ] If you claim L3: the test points at the orchestrator-provided endpoint and drives the bug through the external interface — *not* a direct in-process call to the same internal function as L2. If `{{L3_LAYER}}` says "L3 collapses to L2", `poc-level:` is at most `2` and the POC section says so.
 - [ ] At Level 3, search for worse damage sites than the one reported (downstream consumers, shared code paths, broken invariants). Upgrade `severity:` if you find one.
+- [ ] All identifiers your L3 test creates (accounts, keys, namespaces, etc.) are derived from a unique source (timestamp, issue filename) — no hardcoded shared IDs.
+- [ ] `poc-level:` in YAML frontmatter matches "Highest level reached" in the POC section.
 - [ ] Update the issue file (frontmatter + POC section) and move it if severity changed or status is `can't-reproduce`.
-- [ ] Create a human ticket if infrastructure is broken.
+- [ ] Create a human ticket if infrastructure is broken or the orchestrator's mapping looks wrong.
 
 ## POC Section Format
 
@@ -175,12 +217,13 @@ Most of this work is sequential and self-evident from the methodology — these 
 ## POC
 
 **Test files:**
-- Level 1 (unit): `<path>` -- GREEN
-- Level 2 (exploitable): `<path>` -- GREEN / FAILED: <why> / SKIPPED: <why after N attempts>
-- Level 3 (worst-site damage): `<path>` -- GREEN / FAILED: <why> / SKIPPED: <why after N attempts>
+- Level 1 (bug exists in isolation): `<path>` -- GREEN
+- Level 2 (survives real verification chain): `<path>` -- GREEN / FAILED: <why> / SKIPPED: <why after N attempts>
+- Level 3 (live runtime via external driver): `<path>` -- GREEN / FAILED: <why> / SKIPPED: <why after N attempts> / N/A: project documents no live-runtime driver
 
 **Result:** reproduced | can't-reproduce
-**Highest level reached:** <1-3>
+**Highest level reached:** <1-3> (must match `poc-level:` in frontmatter)
+**Infrastructure used at L3:** <e.g. ".qa/scripts/run.sh + <external driver framework from .qa/knowledge/testing/>"> / N/A if collapsed
 **Damage site proven:** <reported site / stronger site at <location> — explain why this is worse than the issue's original claim>
 **Attempts:** <number of different approaches tried across all levels>
 

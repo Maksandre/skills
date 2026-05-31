@@ -21,8 +21,8 @@ Use the language's native comment syntax. Replace `//` with the appropriate comm
 
 - **`reviewed`** — bug-finder confirms a specific dimension was checked for a specific target. Naming the dimensions you checked is mandatory (e.g. *inputs validation, auth, state transitions, external calls, integer bounds, error paths, caller contracts, concurrency, invariants*). Omitting a dimension means you did not check it.
 - **`todo`** — bug-finder explicitly leaves a dimension uncovered (out of scope for time, context, or complexity). The dimension **MUST** be named precisely, e.g. *"cross-contract invariants with VaultManager not verified"*, *"reentrancy path untested"*. Future explorers re-target these.
-- **`risk`** — a non-issue observation worth flagging: a smell that didn't rise to a bug but may matter to a reviewer or POC-writer. **Do not** use `risk` as a half-baked issue substitute; if it's a real bug, create an issue file.
-- **`issue`** — points at the issue file produced for a confirmed bug. The investigator updates this annotation as the issue's status evolves (suspected → reproduced → confirmed/known/challenged).
+- **`risk`** — purely hypothetical concern (future code change, swapped dependency, unspecified deployment). If a concrete call chain exists in **current** code — even via a careless privileged actor (`treasury=0`, `receiver=0`, wrong callback target) — it is an `issue`, not a `risk`. Invalid hedges: out-of-scope, prior-audit-mentioned, upstream-does-it, owner/admin/governance-only, "documented as intentional", "not exploitable today".
+- **`issue`** — points at the issue file produced for a suspected bug. The investigator updates this annotation as the issue's status evolves (suspected → reproduced → confirmed/known/challenged/out-of-scope).
 
 ## Rules bug-finders MUST follow
 
@@ -32,6 +32,7 @@ Use the language's native comment syntax. Replace `//` with the appropriate comm
 - **Name the dimensions you checked.** Omitting a dimension means you did not check it.
 - **If any dimension of the target is out of scope, leave a `todo` naming exactly what remains.** Examples: `@qa-review: todo — withdraw collateral — cross-contract invariants with VaultManager not verified`.
 - **When you address an existing `todo` whose target matches yours, delete the todo and replace it with a `reviewed` stating what you just did.** Do not leave a stale `todo` next to a `reviewed` — future agents get conflicting signals. Do **not** touch todos that belong to a different target.
+- **When you re-evaluate an existing `risk` (per an explorer re-evaluation target), you MUST delete the `risk` line and replace it with either `issue` (filed) or `reviewed` (with citation showing it is purely hypothetical).** Leaving the `risk` line in place re-triggers the explorer next loop and the run never terminates.
 - **Do not duplicate a `reviewed` already present for the same target and dimension.** If your pass went deeper, you **MAY** add a second `reviewed` line naming the extra dimension.
 
 ## Placement
@@ -44,14 +45,14 @@ Use the language's native comment syntax. Replace `//` with the appropriate comm
 
 The explorer greps the codebase within scope for `@qa-review:` and uses the annotations to find gaps:
 
-- A `todo` whose target is already checked-off in `.qa/targets.md` becomes a refined re-target focused on the missing dimension.
-- A `risk` whose scenario isn't yet listed in `.qa/targets.md` becomes a new target.
+- A `todo` whose target is checked-off → refined re-target on the missing dimension.
+- **Every `risk` → one re-evaluation target**, citing its `<file>:<line>`. Suppress only on exact `<file>:<line>` match. Scenario-name match does **not** suppress.
 - A file with zero annotations that touches an entry point, privilege check, or state-mutation hotspot is treated as never-reviewed — formulate a target that forces its review.
 - A target marked checked in `.qa/targets.md` whose supporting code carries no `reviewed` annotations for that target is a suspicious coverage claim — emit a re-review target.
 
 ## How the investigator updates annotations
 
-When an issue file's status changes (suspected → reproduced → confirmed/known/challenged), the investigator may extend the corresponding `@qa-review: issue` line with that status, e.g.:
+When an issue file's status changes (suspected → reproduced → confirmed/known/challenged/out-of-scope), the investigator may extend the corresponding `@qa-review: issue` line with that status, e.g.:
 
 ```
 // @qa-review: issue — bug-2026-05-06-stale-oracle.md | investigated 2026-05-06 | status: confirmed | severity: high

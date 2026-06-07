@@ -1,5 +1,5 @@
 ---
-name: qa-onboarding
+name: onboarding
 description: "Explore and learn about a software project — discover its toolchain, architecture, product domain, dependencies, and testing patterns. Creates a .qa/ knowledge base that other QA skills (qa-find-bugs, qa-write-tests) depend on. Use this skill when the user wants to explore a codebase, learn about a project, initialize QA, set up for code review, or prepare for testing. Should be the first QA skill run on any new project."
 ---
 
@@ -21,7 +21,7 @@ digraph qa_onboarding {
     stop_open        [shape=box style=filled fillcolor=lightcoral label="Report tickets, STOP\n(user resolves, re-runs skill)"];
     resolved_human   [shape=diamond label="Any human ticket marked\nStatus: resolved?"];
     cleanup_resolved [shape=box     label="Delete resolved ticket(s)\n(toolchain validator re-runs below)"];
-    spawn            [shape=box     label="Step 2: spawn in PARALLEL\n- toolchain-validator (opus)\n- one tech-writer per open tw-*.md ticket\n  (sonnet for testing/dependencies, opus for product/architecture)"];
+    spawn            [shape=box     label="Step 2: spawn in PARALLEL\n- toolchain-validator\n- one tech-writer per open tw-*.md ticket"];
     wait_all         [shape=box     label="Wait for all agents to finish"];
     new_human        [shape=diamond label="Any human-*.md tickets\ncreated during this run?"];
     stop_new         [shape=box style=filled fillcolor=lightcoral label="Report tickets, STOP"];
@@ -76,11 +76,11 @@ This creates the full `.qa/` directory structure including `config.json`, knowle
 
 ## Step 2: Spawn Agents in Parallel
 
-Launch these agents concurrently using the Agent tool:
+Launch these agents concurrently using the Agent tool. Both are registered plugin agents — spawn them with `subagent_type`; their instructions are their system prompts. You only pass per-run context as the `prompt`.
 
 ### Agent 1: Toolchain Validator
 
-Read `agents/toolchain-validator.md` and spawn an agent with those instructions plus:
+Spawn the registered `toolchain-validator` agent (`subagent_type: "toolchain-validator"`) with a short prompt giving:
 
 - Working directory: project root
 - Goal: discover and verify the project's build/test/run toolchain
@@ -89,11 +89,10 @@ Read `agents/toolchain-validator.md` and spawn an agent with those instructions 
 
 ### Agents 2-N: Tech Writers (one per open tech-writer ticket)
 
-For each open tech-writer ticket in `.qa/tickets/`, read `agents/tech-writer.md`, replace `{{TICKET}}` with the ticket file content, and spawn an agent with the result as the prompt.
+For each open tech-writer ticket in `.qa/tickets/`, spawn the registered `tech-writer` agent via the Agent tool with `subagent_type: "tech-writer"`. The agent's instructions are its system prompt — you pass the **ticket file's contents as the `prompt`** (no template substitution; the agent reads the ticket from the prompt it receives).
 
 - Working directory: project root
 - When done: the agent will remove the ticket file
-- Model override: use `model: "sonnet"` for `init-testing.md` and `init-dependencies.md` tickets. Use default (opus) for `init-product.md` and `init-architecture.md`.
 
 Spawn all agents in parallel — they work on independent knowledge categories and do not conflict.
 

@@ -1,13 +1,13 @@
 ---
-name: qa-write-tests
-description: "Design and write tests for a software project — create a test plan, get human approval, then write and validate tests. Use this skill when the user wants to write tests, improve test coverage, add unit tests, add integration tests, or increase code coverage. Requires qa-explore to have been run first so the project's toolchain and testing conventions are known."
+name: write-tests
+description: "Design and write tests for a software project — create a test plan, get human approval, then write and validate tests. Use this skill when the user wants to write tests, improve test coverage, add unit tests, add integration tests, or increase code coverage. Requires the qa onboarding skill to have been run first so the project's toolchain and testing conventions are known."
 ---
 
 # QA Write Tests
 
 You are an orchestrator. Follow the checklist below from top to bottom. Complete each step before moving to the next. Never skip ahead.
 
-You never read source code. You never write code. You never run tests. You never compose commands. All of that is done by agents. You only read `.qa/` files, spawn agents with filled placeholders, run `.qa/scripts/*` scripts, and talk to the user.
+You never read source code. You never write code. You never run tests. You never compose commands. All of that is done by agents. You only read `.qa/` files, spawn registered plugin agents with per-run context as the prompt, run `.qa/scripts/*` scripts, and talk to the user.
 
 ## Workflow
 
@@ -16,22 +16,22 @@ digraph qa_write_tests {
     rankdir=TB;
     node [fontsize=10];
 
-    start          [shape=box     label="qa-write-tests invoked"];
+    start          [shape=box     label="qa write-tests invoked"];
     preflight      [shape=box     label="Preflight:\ntoolchain index OK/PARTIAL,\ntesting index has content,\ntest.sh + build.sh exist,\ncredo.md exists,\nno open human tickets"];
     pf_ok          [shape=diamond label="All preflight checks pass?"];
-    stop_pf        [shape=box style=filled fillcolor=lightcoral label="Tell user the cause, STOP\n(usually: run qa-explore first,\nor resolve human tickets)"];
+    stop_pf        [shape=box style=filled fillcolor=lightcoral label="Tell user the cause, STOP\n(usually: run qa onboarding first,\nor resolve human tickets)"];
 
     s1_read        [shape=box     label="Step 1: read .qa/test-plan.md"];
     s1_state       [shape=diamond label="test-plan.md state?"];
     s1_ask         [shape=box     label="Ask user: regenerate test plan?"];
     s1_ans         [shape=diamond label="user says regenerate?"];
 
-    s2_analyst     [shape=box     label="Step 2: spawn test-analyst\n(no placeholders), wait,\npresent summary"];
+    s2_analyst     [shape=box     label="Step 2: spawn test-analyst\n(no prompt fields), wait,\npresent summary"];
     s2_gate        [shape=diamond label="User approves test plan?\n(blocking wait)"];
     s2_reread      [shape=box     label="Re-read .qa/test-plan.md\n(user may have edited)"];
 
-    s3_parse       [shape=box     label="Step 3: extract each\n'Recommended Test Type' section\n(headings + target areas + verify + risks)"];
-    s3_designers   [shape=box     label="Spawn one test-designer (sonnet)\nper test type, PARALLEL,\nwait for all"];
+    s3_parse       [shape=box     label="Step 3: extract each\n'Recommended Test Type' section\n(heading + target areas + verify + risks)"];
+    s3_designers   [shape=box     label="Spawn one test-designer\nper test type, PARALLEL,\nwait for all"];
     s3_gate        [shape=diamond label="User approves test cases?\n(blocking wait)"];
     s3_reread      [shape=box     label="Re-read .qa/test-plan.md"];
 
@@ -42,14 +42,14 @@ digraph qa_write_tests {
 
     s4_loop        [shape=box     label="4b-4d (LOOP):\nselect up to 8 - [ ] items\nfrom the same test type\n(1 agent = 1 item, never combine)"];
     s4_remain      [shape=diamond label="Any - [ ] items remain?"];
-    s4_writers     [shape=box     label="Spawn N test-writer (sonnet)\nin PARALLEL, wait for all"];
-    s4_validators  [shape=box     label="Spawn validator (opus)\nper green test, PARALLEL,\nwait for all"];
+    s4_writers     [shape=box     label="Spawn N test-writer agents\nin PARALLEL, wait for all"];
+    s4_validators  [shape=box     label="Spawn test-validator agents\nper green test, PARALLEL,\nwait for all"];
     s4_verdict     [shape=diamond label="Any fail verdicts?"];
     s4_attempts    [shape=diamond label="Failed item hit\n3 attempts without green?"];
     s4_skip        [shape=box     label="Mark - [~] — skipped: <reason>\n(orchestrator only writes this)"];
     s4_retry       [shape=box     label="Re-spawn test-writer with\nvalidator feedback appended"];
 
-    s4e            [shape=box     label="4e: spawn test-refactorer (sonnet)\nwith all green test files,\nwait for completion"];
+    s4e            [shape=box     label="4e: spawn test-refactorer once\nwith all green test files,\nwait for completion"];
     s4f            [shape=diamond label="4f: infra was started in 4a?"];
     s4f_stop       [shape=box     label="Run infra-stop.sh\n(warn if missing)"];
 
@@ -111,18 +111,26 @@ digraph qa_write_tests {
 
 The diagram is the index. The detailed prose below is the contract. Every diamond, every LOOP EXIT, every STOP, and every "WAIT for user approval" corresponds to specific instructions in the steps that follow — do not skip a node, do not reorder, do not exit the 4b–4d loop early.
 
+## Orchestrator Rules
+
+- You **MUST NOT** read source code, write code, run tests, or compose test commands yourself. All of that is delegated to subagents.
+- You **MUST** execute steps in numeric order. You **MUST NOT** skip a step unless the step itself says so.
+- You **MUST** wait for every spawned agent to complete before moving to the next step.
+- You **MUST** surface any human tickets created during the run.
+- You **MUST NOT** flip `- [x]` checkmarks in `.qa/test-plan.md` yourself — that is the test-validator's exclusive job. The orchestrator's **only** allowed write to `.qa/test-plan.md` is `- [~] — skipped: <reason>` for items whose test-writer never reached green after 3 attempts, and `- [~] — suite-fail: <reason>` for items the test-refactorer could not bring green.
+
 ---
 
 ## Preflight
 
 - [ ] Read `.qa/knowledge/toolchain/index.md`. Does it exist with "Status: OK" or "Status: PARTIAL"?
-  - No → tell user: "Run qa-explore first." → STOP.
+  - No → tell user: "Run qa onboarding first." → STOP.
 - [ ] Read `.qa/knowledge/testing/index.md`. Does it have content beyond a heading?
-  - No → warn user: "Testing knowledge is empty — run qa-explore first." → STOP.
+  - No → warn user: "Testing knowledge is empty — run qa onboarding first." → STOP.
 - [ ] Do `.qa/scripts/test.sh` and `.qa/scripts/build.sh` exist?
-  - No → tell user: "Toolchain scripts missing. Run qa-explore first." → STOP.
+  - No → tell user: "Toolchain scripts missing. Run qa onboarding first." → STOP.
 - [ ] Does `.qa/credo.md` exist?
-  - No → tell user: "Test credo missing. Run qa-explore first." → STOP.
+  - No → tell user: "Test credo missing. Run qa onboarding first." → STOP.
 - [ ] Search for `.qa/tickets/human-*.md`. Do any exist?
   - Yes → report them to user → STOP.
 
@@ -140,9 +148,15 @@ The diagram is the index. The detailed prose below is the contract. Every diamon
 
 ## Step 2 — Generate test plan
 
-- [ ] Read `agents/test-analyst.md`.
-- [ ] Spawn one **test-analyst agent**. No placeholders.
-- [ ] Wait for agent to finish. It writes `.qa/test-plan.md`.
+- [ ] Spawn the registered `test-analyst` plugin agent (`subagent_type: "test-analyst"`) once in foreground. The agent's instructions are its system prompt — pass only per-run context as the prompt.
+
+Use this prompt template:
+
+```
+Analyze the current project and write .qa/test-plan.md.
+```
+
+- [ ] Wait for the agent to finish. It writes `.qa/test-plan.md`.
 - [ ] Read `.qa/test-plan.md`. Present summary to user.
 - [ ] Tell user: "Review `.qa/test-plan.md` — edit risks, test types, priorities. Tell me when ready."
 - [ ] WAIT for user approval.
@@ -153,13 +167,18 @@ The diagram is the index. The detailed prose below is the contract. Every diamon
 ## Step 3 — Design test cases
 
 - [ ] Read `.qa/test-plan.md`. List all test type sections under "Recommended Test Types".
-- [ ] For each test type section, extract: heading, "Target areas", "What to verify", "Addresses risks".
-- [ ] Read `agents/test-designer.md`.
-- [ ] Spawn one **test-designer agent** (model: **sonnet**) per test type, all in **parallel**. Fill placeholders:
-  - `{{TEST_TYPE}}` ← heading
-  - `{{TARGET_AREAS}}` ← "Target areas" value
-  - `{{WHAT_TO_VERIFY}}` ← "What to verify" value
-  - `{{RISKS_ADDRESSED}}` ← "Addresses risks" value
+- [ ] For each test type section, extract: heading (e.g. "Unit Tests"), the "Target areas" value, the "What to verify" value, the "Addresses risks" value.
+- [ ] Spawn one registered `test-designer` plugin agent (`subagent_type: "test-designer"`) per test type, all in **PARALLEL**.
+
+Use this prompt template for each agent:
+
+```
+Test type: {{TEST_TYPE}}
+Target areas: {{TARGET_AREAS}}
+What to verify: {{WHAT_TO_VERIFY}}
+Risks addressed: {{RISKS_ADDRESSED}}
+```
+
 - [ ] Wait for ALL designer agents to finish.
 - [ ] Read `.qa/test-plan.md`. Present designed test cases to user.
 - [ ] Tell user: "Review test cases in `.qa/test-plan.md` — remove, edit, or add. Tell me when ready."
@@ -196,19 +215,35 @@ Each iteration:
 
 - [ ] Read `.qa/test-plan.md`. Collect all `- [ ]` items. If zero → exit loop, go to 4e.
 - [ ] Select up to 8 individual `- [ ]` items from the same test type. List them as ITEM_1, ITEM_2, … ITEM_N (where N ≤ 8).
-- [ ] Read `agents/test-writer.md`.
-- [ ] For EACH listed item, spawn exactly one **test-writer agent** (model: **sonnet**). Spawn all N agents in **parallel**. Each agent gets:
+- [ ] For EACH listed item, spawn exactly one registered `test-writer` plugin agent (`subagent_type: "test-writer"`). Spawn all N agents in **PARALLEL**.
+
+  Use this prompt template for each writer:
+
+  ```
+  Test plan item: {{TEST_PLAN_ITEM}}
+  Test command: {{TEST_COMMAND}}
+  ```
+
   - `{{TEST_PLAN_ITEM}}` ← that item's text only (one checkbox line)
   - `{{TEST_COMMAND}}` ← `.qa/scripts/test.sh`
+
 - [ ] Wait for ALL N writer agents to finish.
-- [ ] Read `agents/test-validator.md`.
-- [ ] For each writer that completed with a green test, spawn one **test-validator agent** (model: **opus**):
-  - `{{TEST_FILE}}` ← file path from the writer
-  - `{{TEST_PLAN_ITEM}}` ← the same plan item
+- [ ] For each writer that completed with a green test, spawn one registered `test-validator` plugin agent (`subagent_type: "test-validator"`) in **PARALLEL**.
+
+  Use this prompt template for each validator:
+
+  ```
+  Test file: {{TEST_FILE}}
+  Test plan item: {{TEST_PLAN_ITEM}}
+  ```
+
+  - `{{TEST_FILE}}` ← file path reported by the writer
+  - `{{TEST_PLAN_ITEM}}` ← the same plan item passed to the writer
+
 - [ ] Wait for ALL validator agents to finish.
-- [ ] For each **fail** verdict: spawn a new test-writer with validator feedback appended to `{{TEST_PLAN_ITEM}}`. Re-validate after.
-- [ ] For each **reject** verdict: the validator already marked it `- [~]` in the plan.
-- [ ] For writers that failed after 3 attempts (never got green): mark as `- [~] — skipped: <reason>` in `.qa/test-plan.md`. This is the ONLY case where the orchestrator writes to the plan.
+- [ ] For each **fail** verdict: re-spawn a `test-writer` with the validator's feedback appended to `{{TEST_PLAN_ITEM}}`. Re-validate after.
+- [ ] For each **reject** verdict: the validator already marked the item `- [~] — rejected` in the plan and deleted the test file. Nothing further.
+- [ ] For writers that failed after 3 attempts (never got green): the orchestrator writes `- [~] — skipped: <reason>` to that item in `.qa/test-plan.md`. This is the ONLY case where the orchestrator writes `- [~] — skipped` to the plan.
 - [ ] Loop back.
 
 The validator updates checkmarks (`- [x]` and `- [~] — rejected`). The orchestrator only marks `- [~] — skipped` for writers that never got green. Never mark `- [x]` yourself.
@@ -218,12 +253,21 @@ Do not exit this loop early. Do not report to the user mid-loop. Do not move to 
 **4e — Refactor and validate full suite**
 
 - [ ] Collect all test file paths from `- [x]` items in `.qa/test-plan.md`.
-- [ ] Read `agents/test-refactorer.md`.
-- [ ] Spawn one **test-refactorer agent** (model: **sonnet**). Fill placeholders:
+- [ ] Spawn the registered `test-refactorer` plugin agent (`subagent_type: "test-refactorer"`) exactly once.
+
+  Use this prompt template:
+
+  ```
+  Test command: {{TEST_COMMAND}}
+  Test files:
+  {{TEST_FILES}}
+  ```
+
   - `{{TEST_COMMAND}}` ← `.qa/scripts/test.sh`
-  - `{{TEST_FILES}}` ← all green test file paths
-- [ ] Wait for agent to finish.
-- [ ] If agent reports failures it could not fix: update those items to `- [~] — suite-fail: <reason>` in the plan.
+  - `{{TEST_FILES}}` ← newline-separated list of all green test file paths
+
+- [ ] Wait for the agent to finish.
+- [ ] If the agent reports failures it could not fix: the orchestrator writes `- [~] — suite-fail: <reason>` to those items in `.qa/test-plan.md`.
 
 **4f — Shut down infrastructure**
 
@@ -237,7 +281,7 @@ Do not exit this loop early. Do not report to the user mid-loop. Do not move to 
 ## Step 5 — Tech-writer tickets
 
 - [ ] Search for `.qa/tickets/tw-*.md`.
-  - Found → spawn tech-writer agents (`agents/tech-writer.md`) to process them.
+  - Found → spawn the registered `tech-writer` plugin agent (`subagent_type: "tech-writer"`) once per ticket, passing the **ticket file's contents** as the prompt (no template substitution; the agent reads the ticket from the prompt).
   - Not found → skip.
 
 ---

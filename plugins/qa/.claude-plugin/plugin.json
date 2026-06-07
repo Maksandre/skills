@@ -1,0 +1,8 @@
+{
+  "name": "qa",
+  "description": "A workflow to find bugs in code.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Max Andreev"
+  }
+}

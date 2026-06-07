@@ -6,7 +6,7 @@ When your POC run finishes, update the issue file at the path you parsed from th
 
 YAML frontmatter:
 
-- If reproduced: `status: reproduced`, `poc:` list of test file paths (in the project codebase, not under `.qa/`), `poc-level: 1|2|3` (the highest escalation level you have a GREEN test file for — see `agents/poc-writer.md` for what each level means), `reasoning`, `updated`.
+- If reproduced: `status: reproduced`, `poc:` list of test file paths (in the project codebase, not under `.qa/`), `poc-level: 1|2|3` (the highest escalation level you have a GREEN test file for — see `../poc-writer.md` for what each level means), `reasoning`, `updated`.
 - If can't reproduce: `status: can't-reproduce`, `reasoning` (what was tried at each level), `updated`. Omit `poc-level:` — nothing was proven.
 - If your POC work revealed the severity is wrong (e.g. bug-finder marked it `medium` but Level 3 proved it's `high`), update `severity:` to the corrected value and justify the change in `reasoning`.
 

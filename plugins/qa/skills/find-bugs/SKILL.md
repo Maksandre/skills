@@ -1,6 +1,6 @@
 ---
-name: qa-find-bugs
-description: "Find bugs in a software project through deep code review, then prove them with POC tests and skeptically verify them. Supports specializations for Solidity smart contracts, Solana programs, Sui Move modules, and generic codebases. Use this skill when the user wants to find bugs, do a security review, audit code, hunt for vulnerabilities, or review a codebase for correctness issues. Requires qa-explore to have been run first."
+name: find-bugs
+description: "Find bugs in a software project through deep code review, then prove them with POC tests and skeptically verify them. Supports specializations for Solidity smart contracts, Solana programs, Sui Move modules, and generic codebases. Use this skill when the user wants to find bugs, do a security review, audit code, hunt for vulnerabilities, or review a codebase for correctness issues. Requires the qa onboarding skill to have been run first."
 ---
 
 # General Rules
@@ -162,12 +162,11 @@ This step is a **LOOP**
 
 ### Iteration
 
-1. Spawn the single `explorer` agent with opus model in foreground with {{SCOPE}} if it was defined by user.
+1. Spawn the registered `explorer` plugin agent in foreground (`subagent_type: "explorer"`) with {{SCOPE}}. The agent's instructions are its system prompt — pass only per-run context as the prompt.
 
 Use this prompt template:
 
 ```
-Your instructions are in agents/explorer.md - read it.
 The scope is {{SCOPE}}
 ```
 
@@ -183,10 +182,9 @@ The explorer's final line of output is contractually one of:
    - **ON agent return** — flip its group's `- [ ]` → `- [x]` (see step 3), then immediately spawn exactly one bug-finder for the next unchecked group, if any. Do **not** wait for the rest of the batch to drain.
    - **ON rate-limit error from a spawn** — stop spawning new agents, let in-flight ones finish, report the limit hit, and **STOP**.
 
-   For each group, extract the **full block** from `.qa/targets.md`: the `- [ ] Group: …` line plus all of its indented numbered items, preserving their original indentation. Use this prompt template for each agent:
+   For each group, spawn the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) and extract the **full block** from `.qa/targets.md`: the `- [ ] Group: …` line plus all of its indented numbered items, preserving their original indentation. Use this prompt template for each agent:
 
 ```
-Your instructions are in agents/bug-finder.md - read it.
 Your target group is:
 
 {{GROUP_BLOCK_FROM_TARGETS.MD}}
@@ -212,23 +210,21 @@ This step looks **across** the individual findings produced in Step 2 to identif
 
 ### Iteration
 
-1. Spawn the `explorer-complex` agent **exactly once** in foreground, using the same prompt-pointer pattern as the other agents in this workflow. Use this prompt template:
+1. Spawn the registered `explorer-complex` plugin agent **exactly once** in foreground (`subagent_type: "explorer-complex"`). Its instructions are its system prompt — pass only per-run context. Use this prompt template:
 
 ```
-Your instructions are in agents/explorer-complex.md - read it.
 The scope is {{SCOPE}}.
 ```
 
-The agent reads its full instructions from `agents/explorer-complex.md`, which already specifies the input source (`.qa/issues/`), the required output format (target groups in `.qa/targets.md`), the severity-escalation bar, and the final-line contract.
+The agent's system prompt already specifies the input source (`.qa/issues/`), the required output format (target groups in `.qa/targets.md`), the severity-escalation bar, and the final-line contract.
 
 The agent's final line is contractually one of:
 - `No compound bugs found` — skip sub-steps 2–3; proceed to the VERIFY gate.
 - `New complex target groups: <G>` — `<G>` new unchecked groups were appended to `.qa/targets.md`. Print this line to the user, then continue to sub-step 2.
 
-2. If new complex groups were appended, dispatch **bug-finder** agents for those new unchecked groups in `.qa/targets.md` using the **same PARALLEL sliding-window pattern as Step 2 sub-step 2** (initial dispatch of `min(10, new_unchecked_complex_groups)` with `run_in_background: true`; **INVARIANT** `concurrent_agents ≤ 10`; replenish 1-for-1 as each returns; stop on rate-limit and **STOP**). The unit of work is a group block. Extract the full block (the `- [ ] Group: …` line plus its indented numbered items, preserving indentation) and use the same bug-finder prompt template as Step 2:
+2. If new complex groups were appended, dispatch the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) for those new unchecked groups in `.qa/targets.md` using the **same PARALLEL sliding-window pattern as Step 2 sub-step 2** (initial dispatch of `min(10, new_unchecked_complex_groups)` with `run_in_background: true`; **INVARIANT** `concurrent_agents ≤ 10`; replenish 1-for-1 as each returns; stop on rate-limit and **STOP**). The unit of work is a group block. Extract the full block (the `- [ ] Group: …` line plus its indented numbered items, preserving indentation) and use the same bug-finder prompt template as Step 2:
 
 ```
-Your instructions are in agents/bug-finder.md - read it.
 Your target group is:
 
 {{GROUP_BLOCK_FROM_TARGETS.MD}}
@@ -289,10 +285,9 @@ The runtime stays up through Step 4 and Step 5. The orchestrator stops it after 
 ### Iteration
 
 1. You **MUST** run `scripts/query-issues.sh suspected {{SEVERITIES}}` from the project root. Each line of stdout is the path to a suspected issue under one of the selected severities. If the output is empty → **LOOP EXIT**.
-2. Take up to **3** paths from the query output. Spawn one poc-writer agent per path in **PARALLEL** (i.e. batch size 3, so at most 3 poc-writers run at once). Use this prompt template for each agent:
+2. Take up to **3** paths from the query output. Spawn the registered `poc-writer` plugin agent (`subagent_type: "poc-writer"`) once per path in **PARALLEL** (i.e. batch size 3, so at most 3 poc-writers run at once). Use this prompt template for each agent:
 
 ```
-Your instructions are in agents/poc-writer.md - read it.
 The issue is {{ISSUE_PATH_FROM_QUERY}}
 
 Test-layer mapping for this project (decided by orchestrator — use these exactly, do not re-derive):
@@ -325,10 +320,9 @@ For test isolation (parallel poc-writers may share the same live runtime): use u
 ### Iteration
 
 1. You **MUST** run `scripts/query-issues.sh reproduced {{SEVERITIES}}` from the project root (reusing `{{SEVERITIES}}` from Step 4). Each line of stdout is the path to an issue file with `status: reproduced` under one of the selected severities. If the output is empty → **LOOP EXIT**.
-2. Spawn one investigator agent per returned path in **PARALLEL** and wait for all of them to finish. Use this prompt template for each agent:
+2. Spawn the registered `investigator` plugin agent (`subagent_type: "investigator"`) once per returned path in **PARALLEL** and wait for all of them to finish. Use this prompt template for each agent:
 
 ```
-Your instructions are in agents/investigator.md - read it.
 The issue is {{ISSUE_PATH_FROM_QUERY}}
 
 Test-layer mapping for this project (decided by orchestrator — this is the source of truth when validating the poc-writer's level claim):

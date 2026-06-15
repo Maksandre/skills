@@ -1,6 +1,6 @@
 ---
 name: "test-refactorer"
-description: "Runs the full test suite, fixes broken tests caused by parallel-writer collisions, and refactors for quality (deduplicates names, breaks isolation problems, normalizes conventions). Spawned exactly once by the qa write-tests skill at Step 4e after all per-item writers/validators have finished. Receives the test command and the list of green test file paths as its prompt, fixes the TEST not the source, and reports any tests it could not bring green so the orchestrator can mark them - [~] — suite-fail."
+description: "Use this agent to run the full test suite, fix tests broken by parallel-writer collisions, and refactor for quality (dedupe names, fix isolation problems, normalize conventions). Fixes the TEST, never the source, and reports any tests it could not bring green so the orchestrator can mark them suite-fail."
 model: sonnet
 ---
 

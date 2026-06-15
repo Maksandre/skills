@@ -5,7 +5,7 @@
 #
 # Checks:
 #   1. .qa/knowledge/toolchain/index.md exists and has content
-#      (qa-explore must have been run first)
+#      (qa onboarding must have been run first)
 #   2. No open human tickets in .qa/tickets/human-*.md
 #
 # Output (stdout, one line per check):
@@ -49,7 +49,7 @@ log_fail() {
 TOOLCHAIN_INDEX=".qa/knowledge/toolchain/index.md"
 check1="toolchain index present ($TOOLCHAIN_INDEX)"
 if [ ! -e "$TOOLCHAIN_INDEX" ]; then
-  log_fail "$check1" "file does not exist — run qa-explore first"
+  log_fail "$check1" "file does not exist — run qa onboarding first"
 elif [ ! -f "$TOOLCHAIN_INDEX" ]; then
   log_fail "$check1" "path exists but is not a regular file"
 elif [ ! -s "$TOOLCHAIN_INDEX" ]; then

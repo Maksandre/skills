@@ -1,6 +1,6 @@
 ---
 name: "test-validator"
-description: "Reviews a written test against .qa/credo.md and the test plan item it claims to cover, and is the ONLY agent allowed to flip checkmarks in .qa/test-plan.md. Spawned in parallel by the qa write-tests skill at Step 4 after a test-writer reports green. Returns a verdict (pass/fail/reject): pass marks the item - [x]; reject marks - [~] — rejected and deletes the test file; fail leaves the item - [ ] for the orchestrator to retry with feedback. Does not run the test — the writer already proved it passes."
+description: "Use this agent to review one written test against .qa/credo.md and the test-plan item it claims to cover. It is the ONLY agent allowed to flip checkmarks in .qa/test-plan.md, returning a verdict: pass marks the item done, reject deletes the test file, fail leaves it for retry. Does not run the test - the writer already proved it passes."
 model: sonnet
 ---
 

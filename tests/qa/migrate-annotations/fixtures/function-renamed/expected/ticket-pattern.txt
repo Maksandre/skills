@@ -1,0 +1,5 @@
+## Dropped annotations
+src/auth.py
+@qa-review: reviewed — login flow
+Snapshot context:
+## AI triage

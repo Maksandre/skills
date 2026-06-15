@@ -2,6 +2,7 @@
 # query-issues.sh — list issue files in .qa/issues/ organised by severity subdir.
 #
 # Directory layout expected:
+#   .qa/issues/critical/bug-<timestamp>-<slug>.md
 #   .qa/issues/high/bug-<timestamp>-<slug>.md
 #   .qa/issues/medium/bug-<timestamp>-<slug>.md
 #   .qa/issues/low/bug-<timestamp>-<slug>.md
@@ -20,7 +21,7 @@
 # Status values:
 #   suspected | reproduced | can't-reproduce | known | confirmed | challenged | out-of-scope
 # Severity values:
-#   high | medium | low | invalid | (no-severity)
+#   critical | high | medium | low | invalid | (no-severity)
 #
 # Exit codes:
 #   0 — success (including "no issues found")
@@ -70,7 +71,7 @@ severity_for() {
   local parent
   parent=$(basename "$(dirname "$file")")
   case "$parent" in
-    high|medium|low|invalid) printf "%s" "$parent" ;;
+    critical|high|medium|low|invalid) printf "%s" "$parent" ;;
     issues)
       local s
       s=$(extract_field "$file" severity)
@@ -94,7 +95,7 @@ severity_allowed() {
 # Collect files: severity subdirs first, then legacy root-level .md files.
 shopt -s nullglob
 files=()
-for sub in high medium low invalid; do
+for sub in critical high medium low invalid; do
   for f in "$ISSUES_DIR/$sub"/*.md; do
     files+=("$f")
   done

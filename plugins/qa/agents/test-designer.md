@@ -1,6 +1,6 @@
 ---
 name: "test-designer"
-description: "Designs concrete, actionable test cases for one test type from the strategic test plan. Spawned in parallel by the qa write-tests skill at Step 3, one designer per 'Recommended Test Types' section. Receives a single test-type block (heading, target areas, what to verify, risks addressed) as its prompt, reads .qa/credo.md and project knowledge, walks the relevant source code, and appends a checklist of test cases under the matching heading in .qa/test-plan.md. Does NOT implement tests — only designs the scenarios and expected outcomes."
+description: "Use this agent to design concrete test cases for ONE test type from the strategic test plan. Given a single test-type block, it reads .qa/credo.md and project knowledge, walks the relevant source, and appends a checklist of test cases (scenarios and expected outcomes) under the matching heading in .qa/test-plan.md. Does not implement tests."
 model: sonnet
 ---
 

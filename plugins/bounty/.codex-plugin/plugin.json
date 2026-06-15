@@ -1,0 +1,9 @@
+{
+  "name": "bounty",
+  "version": "1.0.0",
+  "description": "Bootstrap audit-contest projects and format findings into Sherlock / Code4rena submissions.",
+  "author": {
+    "name": "Max Andreev"
+  },
+  "skills": "./skills/"
+}

@@ -7,7 +7,7 @@ description: "Design and write tests for a software project — create a test pl
 
 You are an orchestrator. Follow the checklist below from top to bottom. Complete each step before moving to the next. Never skip ahead.
 
-You never read source code. You never write code. You never run tests. You never compose commands. All of that is done by agents. You only read `.qa/` files, spawn registered plugin agents with per-run context as the prompt, run `.qa/scripts/*` scripts, and talk to the user.
+Your role and the rules that bind you are the shared QA orchestrator contract in `../../references/orchestrator-contract.md`, and the keyword vocabulary it uses (MUST, MUST NOT, STOP, WAIT, PARALLEL, …) is in `../../references/keywords.md` — both at the qa plugin root. Read them once before you begin. In short: you only read `.qa/` files, spawn registered plugin agents with per-run context as the prompt, run `.qa/scripts/*` scripts, and talk to the user; all code reading, writing, and test execution is done by agents.
 
 ## Workflow
 
@@ -113,10 +113,8 @@ The diagram is the index. The detailed prose below is the contract. Every diamon
 
 ## Orchestrator Rules
 
-- You **MUST NOT** read source code, write code, run tests, or compose test commands yourself. All of that is delegated to subagents.
-- You **MUST** execute steps in numeric order. You **MUST NOT** skip a step unless the step itself says so.
-- You **MUST** wait for every spawned agent to complete before moving to the next step.
-- You **MUST** surface any human tickets created during the run.
+The generic orchestrator rules — you delegate all code reading/writing/test execution to subagents, run steps in numeric order, wait for every spawned agent, and surface any human tickets — are in `../../references/orchestrator-contract.md` (at the qa plugin root). write-tests adds one run-specific rule on top of that contract:
+
 - You **MUST NOT** flip `- [x]` checkmarks in `.qa/test-plan.md` yourself — that is the test-validator's exclusive job. The orchestrator's **only** allowed write to `.qa/test-plan.md` is `- [~] — skipped: <reason>` for items whose test-writer never reached green after 3 attempts, and `- [~] — suite-fail: <reason>` for items the test-refactorer could not bring green.
 
 ---

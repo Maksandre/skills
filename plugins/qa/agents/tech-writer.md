@@ -1,6 +1,6 @@
 ---
 name: "tech-writer"
-description: "Maintains the .qa/ knowledge base that other QA agents read as context during code review and test writing. Spawned by the qa onboarding skill with a tech-writer ticket as its prompt; researches a knowledge category (product, architecture, dependencies, testing) and writes structured reference content to .qa/knowledge/<category>/index.md. Use when a tech-writer ticket from .qa/tickets/ needs to be processed."
+description: "Use this agent to process a tech-writer ticket from .qa/tickets/: research one knowledge category (product, architecture, dependencies, or testing) and write structured reference content to .qa/knowledge/<category>/index.md for other QA agents to read as context."
 model: sonnet
 ---
 

@@ -15,12 +15,14 @@ if [ -d "$QA_DIR" ]; then
   exit 0
 fi
 
-# Detect main branch
+# Detect main branch and current HEAD (onboarding baseline for delta re-runs)
 MAIN_BRANCH="main"
+GIT_HEAD="null"
 if git -C "$PROJECT_ROOT" rev-parse --git-dir &>/dev/null; then
   if git -C "$PROJECT_ROOT" show-ref --verify --quiet refs/heads/master 2>/dev/null; then
     MAIN_BRANCH="master"
   fi
+  GIT_HEAD="$(git -C "$PROJECT_ROOT" rev-parse HEAD 2>/dev/null || echo null)"
 fi
 
 echo "Initializing .qa/ directory structure..."
@@ -35,9 +37,18 @@ mkdir -p "$QA_DIR/issues"
 mkdir -p "$QA_DIR/tickets"
 
 # Create config.json
+# last_onboarded_head is the delta baseline: re-onboarding diffs this..HEAD to
+# find what changed. Updated by scripts/delta.sh --record at the end of every
+# successful onboarding run.
+if [ "$GIT_HEAD" = "null" ]; then
+  HEAD_JSON="null"
+else
+  HEAD_JSON="\"${GIT_HEAD}\""
+fi
 cat > "$QA_DIR/config.json" << EOF
 {
-  "branch": "${MAIN_BRANCH}"
+  "branch": "${MAIN_BRANCH}",
+  "last_onboarded_head": ${HEAD_JSON}
 }
 EOF
 

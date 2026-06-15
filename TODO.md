@@ -1,0 +1,4 @@
+- [ ] Make reports concise and less AI-ish
+- [ ] Improve filtering and severity adjustment on POC and investigation steps
+- [ ] (secret u p)
+- [ ] Add codex support

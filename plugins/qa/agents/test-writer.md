@@ -1,6 +1,6 @@
 ---
 name: "test-writer"
-description: "Writes and runs exactly ONE test for a single test-plan item. Spawned in parallel by the qa write-tests skill at Step 4 (one writer per - [ ] item, never combine items). Reads .qa/credo.md and project knowledge, writes one focused test that asserts the item's expected outcome, and runs it via the orchestrator-provided test command until green (up to 3 attempts). Never modifies source code — if the test surfaces a real bug, files .qa/issues/bug-<timestamp>.md."
+description: "Use this agent to write and run exactly ONE test for a single test-plan item. Reads .qa/credo.md and project knowledge, writes one focused test asserting the item's expected outcome, and runs it until green (up to 3 attempts). Never modifies source - if it surfaces a real bug, files .qa/issues/bug-<timestamp>.md."
 model: sonnet
 ---
 

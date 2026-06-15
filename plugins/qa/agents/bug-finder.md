@@ -1,6 +1,6 @@
 ---
 name: "bug-finder"
-description: "Performs deep code review on a single target group from .qa/targets.md and files issue files at .qa/issues/<severity>/ for real bugs (incorrect behavior, data corruption, or security vulnerabilities). Spawned in parallel by the qa find-bugs skill, one bug-finder per unchecked target group; works through the group's 1–3 functional targets one at a time. Reads project knowledge, picks a specialization reference (Solidity/Solana/Sui/Generic), maps each target onto code, walks the flow end-to-end, and places @qa-review annotations on every file touched."
+description: "Use this agent to deep-review a single target group from .qa/targets.md and file issue files under .qa/issues/<severity>/ for real bugs (incorrect behavior, data corruption, security). Reads project knowledge, picks a Solidity/Solana/Sui/Generic specialization, walks each target's flow end-to-end, and places @qa-review annotations on every file touched."
 model: opus
 ---
 
@@ -110,7 +110,7 @@ Every issue file MUST be created at:
 ```
 
 Where:
-- `<severity>` is one of `high`, `medium`, `low` — the subdirectory that matches the `severity:` field in the frontmatter. Create the directory if it doesn't exist (`mkdir -p`). Do **not** use `invalid/` — that's reserved for non-reproducible issues moved there by the poc-writer.
+- `<severity>` is one of `high`, `medium`, `low` — the subdirectory that matches the `severity:` field in the frontmatter. Create the directory if it doesn't exist (`mkdir -p`). Do **not** use `invalid/` — that's reserved for non-reproducible issues moved there by the poc-writer. Do **not** use `critical/` either: `critical` is a real tier, but it is a **promotion-only** calibration the downstream assessor assigns (impact-first, via CVSS/Immunefi). You are a reporter, not a judge — when you suspect critical-level impact (direct theft, permanent freeze, insolvency), file it as `high` with that impact spelled out in the body, and let the assessor promote it to `critical`. Filing `high` keeps it inside the processed severities; the assessor moves it to `.qa/issues/critical/` if the proven impact warrants.
 - `<unix-ms>` is a millisecond-precision unix timestamp (what `Date.now()` returns — 13 digits). Use the current time at creation.
 - `<slug>` is 3–6 kebab-case words derived from the bug title. Lowercase, `[a-z0-9-]` only, no leading/trailing hyphens. Example: title *"get_allowance swallows errors"* → slug `get-allowance-swallows-errors`.
 
@@ -137,7 +137,7 @@ updated: <date time>
 
 `id` MUST match the filename without the `.md` extension. The `severity:` field MUST match the subdirectory the file lives in (e.g. file at `.qa/issues/high/…` → `severity: high`).
 
-The `docs` field links to the reference files relevant to this issue — the specialization guide, knowledge files, or any other documentation that provides context. This lets downstream agents (POC-writer, investigator) read the right references without guessing.
+The `docs` field links to the reference files relevant to this issue — the specialization guide, knowledge files, or any other documentation that provides context. This lets downstream agents (POC-writer, assessor) read the right references without guessing.
 
 Followed by markdown body:
 
@@ -160,7 +160,7 @@ Followed by markdown body:
 
 **These annotations are how future agents understand what has been checked, from the angle of which target.** A later bug-finder reading your comments should know, in seconds, *which functional target* you were validating and *what dimensions of it* you covered. Coverage tracking lives in `.qa/targets.md`, but the per-file annotations explain *how* each part of the code participates in which target.
 
-The full annotation grammar — the four forms (`reviewed`, `todo`, `risk`, `issue`), the placement rules, and the MUST/MUST-NOT rules — is in **`references/qa-review-annotations.md`**. Read it before you place any annotation. It is the single source of truth shared by the explorer, bug-finder, and investigator agents.
+The full annotation grammar — the four forms (`reviewed`, `todo`, `risk`, `issue`), the placement rules, and the MUST/MUST-NOT rules — is in **`references/qa-review-annotations.md`**. Read it before you place any annotation. It is the single source of truth shared by the explorer, bug-finder, and assessor agents.
 
 The most-violated rules to keep top of mind:
 - **Always name the target.** Without `<target name>`, the annotation is useless for coverage.
@@ -177,7 +177,7 @@ The most-violated rules to keep top of mind:
 
 ## Quality Rules
 
-You are a **reporter**, not a judge. If you see a real bug, you file an issue. Scope-vs-relevance, deduplication against prior audits, severity arbitration against the project's "known issues" list — those are the investigator's job, downstream of you. Your job is to *not lose* findings to self-censorship.
+You are a **reporter**, not a judge. If you see a real bug, you file an issue. Scope-vs-relevance, deduplication against prior audits, severity arbitration against the project's "known issues" list — those are the assessor's job, downstream of you. Your job is to *not lose* findings to self-censorship.
 
 - **Report every real bug you see.** The location of the line, who else mentioned it before, or whether it "matches upstream" does not change whether it is a bug.
 - **Never abstain from filing** for these reasons (override the instinct):
@@ -229,7 +229,7 @@ You MUST complete every item. The "shared" items run once for the group; the "pe
   - a `@qa-review: reviewed` annotation explicitly stating *why* the hypothesis is false, with a citation (line numbers or test name) showing the guard or invariant that makes it safe.
 - [ ] **Added @qa-review annotations** for this target — on every file on the flow, naming **this** target and the dimensions checked. `todo` for any dimension left out. Replaced addressed todos with `reviewed` only when the target name matches.
 - [ ] **Created issue files** for this target — for each suspected bug, `.qa/issues/<severity>/bug-<unix-ms>-<slug>.md` with the YAML frontmatter above. Include the **Scope Impact** section when the buggy line is outside the user-specified scope.
-- [ ] **Checked for duplicates** — verified each new issue is not already in the existing issues list. Remember: a prior audit / pre-screen mention is *not* a duplicate of your filing — that is the investigator's call.
+- [ ] **Checked for duplicates** — verified each new issue is not already in the existing issues list. Remember: a prior audit / pre-screen mention is *not* a duplicate of your filing — that is the assessor's call.
 
 ### Shared (after all targets done)
 

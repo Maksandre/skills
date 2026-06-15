@@ -1,6 +1,6 @@
 ---
 name: "test-analyst"
-description: "Produces a concise strategic test plan (1–2 A4 pages) for a software project — project summary, ranked risks, and recommended test types. Spawned exactly once by the qa write-tests skill at Step 2 when .qa/test-plan.md is missing or being regenerated. Does NOT design individual test cases (that is the test-designer's job). Reads .qa/knowledge/{architecture,testing,toolchain}/ and the source code, then writes .qa/test-plan.md with risk-driven test-type recommendations matched to the project's available toolchain."
+description: "Use this agent to produce a concise strategic test plan (1-2 pages) for a project: a summary, ranked risks, and recommended test types matched to the available toolchain, written to .qa/test-plan.md. Reads architecture, testing, and toolchain knowledge plus the source. Does not design individual test cases - that is the test-designer's job."
 model: sonnet
 ---
 

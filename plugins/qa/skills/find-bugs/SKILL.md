@@ -1,6 +1,6 @@
 ---
 name: find-bugs
-description: "Find bugs in a software project through deep code review, then prove them with POC tests and skeptically verify them. Supports specializations for Solidity smart contracts, Solana programs, Sui Move modules, and generic codebases. Use this skill when the user wants to find bugs, do a security review, audit code, hunt for vulnerabilities, or review a codebase for correctness issues. Requires the qa onboarding skill to have been run first."
+description: "Use when the user wants to find bugs, do a security review, audit code, hunt vulnerabilities, or review a codebase for correctness issues. Reviews code deeply, proves bugs with PoC tests, and skeptically verifies them; supports Solidity, Solana, Sui, and generic codebases. Requires the qa onboarding skill to have run first."
 ---
 
 # General Rules
@@ -35,20 +35,20 @@ digraph qa_find_bugs {
     corr_drained   [shape=diamond label="All bug-finders\nfor complex groups done?"];
     verify3        [shape=box     label="VERIFY (Step 3):\nall newly appended complex groups\nare - [x] in .qa/targets.md"];
 
-    ask_sev        [shape=box     label="AskUserQuestion: which severities?\nhigh / high+medium / all\n=> {{SEVERITIES}}"];
-    decide_layers  [shape=box     label="Step 4 pre-loop B: decide\nL1/L2/L3 layer mapping from\n.qa/knowledge/{testing,toolchain}/"];
-    start_infra    [shape=box     label="Step 4 pre-loop C:\nrun.sh + healthcheck\n(skip if L3 collapses to L2)"];
+    ask_sev        [shape=box     label="AskUserQuestion: which severities?\ncrit+high / +medium / all\n=> {{SEVERITIES}}"];
+    decide_layers  [shape=box     label="Step 4 pre-loop B: decide\nL1/L2 layer mapping from\n.qa/knowledge/{testing,toolchain}/"];
+    start_infra    [shape=box     label="Step 4 pre-loop C:\nrun.sh + healthcheck\n(skip if L2 runs in-process)"];
     infra_ok       [shape=diamond label="healthcheck OK?"];
     stop_infra_fail [shape=box style=filled fillcolor=lightcoral label="Create infra ticket, STOP"];
 
     poc_query      [shape=box     label="Step 4 (LOOP): run\nquery-issues.sh suspected {{SEVERITIES}}"];
     poc_empty      [shape=diamond label="output empty?"];
-    poc_writers    [shape=box     label="Spawn up to 3 poc-writers\nPARALLEL (batch=3),\nwith mapping + infra status,\nwait for batch (may move issue files)"];
+    poc_writers    [shape=box     label="Spawn poc-writers: SHARED lane\nrolling window of 3 (replenish 1-for-1);\nruntime-EXCLUSIVE issues run alone,\nafter the shared window drains"];
     verify4        [shape=box     label="VERIFY (Step 4):\nno suspected; reproduced have\ngreen POC in project tests"];
 
     inv_query      [shape=box     label="Step 5 (LOOP): run\nquery-issues.sh reproduced {{SEVERITIES}}"];
     inv_empty      [shape=diamond label="output empty?"];
-    investigators  [shape=box     label="Spawn one investigator per path,\nPARALLEL, with mapping + infra status,\nwait for all"];
+    assessors      [shape=box     label="Per issue (≤3 in flight): spawn skeptic+advocate\nin parallel; when both reports exist, spawn assessor\n(arbiter) with both report paths. Mapping + infra status."];
     verify5        [shape=box     label="VERIFY (Step 5):\nno reproduced; all\nknown/confirmed/challenged/out-of-scope"];
     stop_infra     [shape=box     label="Post-Step-5: stop.sh\n(skip if no infra was started)"];
 
@@ -57,6 +57,7 @@ digraph qa_find_bugs {
     stop_final     [shape=box style=filled fillcolor=lightcoral label="Report failing issue files, STOP"];
 
     summary        [shape=box style=filled fillcolor=lightgreen label="Step 6 (REPORT): summary\n(coverage, issues, tickets, warnings)"];
+    snapshot65     [shape=box     label="Step 6.5: snapshot annotated files\n(invokes ../migrate-annotations/scripts/snapshot.sh)"];
 
     start -> preflight -> pf_ok;
     pf_ok -> stop_pf  [label="no"];
@@ -86,12 +87,13 @@ digraph qa_find_bugs {
 
     verify4 -> inv_query -> inv_empty;
     inv_empty -> verify5 [label="yes (LOOP EXIT)"];
-    inv_empty -> investigators [label="no"];
-    investigators -> inv_query [label="re-query"];
+    inv_empty -> assessors [label="no"];
+    assessors -> inv_query [label="re-query"];
 
     verify5 -> stop_infra -> final -> final_ok;
     final_ok -> stop_final [label="no"];
     final_ok -> summary [label="yes"];
+    summary -> snapshot65;
 }
 ```
 
@@ -102,13 +104,14 @@ Copy this checklist and track your progress:
 - [ ] Step 2: Discover and Find Bugs
 - [ ] Step 3: Complex Bug Correlation
 - [ ] Step 4: POC Writing
-- [ ] Step 5: Investigation
+- [ ] Step 5: Assessment
 - [ ] Step 6: Verify and Report
+- [ ] Step 6.5: Snapshot annotated files
 ```
 
 ## Keywords
 
-Keyword definitions (MUST, MUST NOT, SHOULD, MAY, STOP, LOOP, LOOP EXIT, VERIFY, PARALLEL) live in `references/keywords.md`. Read that file once at the start of the run; obey them literally throughout.
+Keyword definitions (MUST, MUST NOT, SHOULD, MAY, STOP, LOOP, LOOP EXIT, VERIFY, WAIT, PARALLEL) live in the shared `../../references/keywords.md` (at the qa plugin root). Read that file once at the start of the run; obey them literally throughout.
 
 ## Invoke variables
 
@@ -120,20 +123,21 @@ These session variables are referenced throughout the workflow. Resolve them onc
   - the literal string `the whole project`.
 
   `{{SCOPE}}` is the *only* source of truth for what the user wants reviewed. Project-level scope documents are informational context — they do not override `{{SCOPE}}` and they are not a filter that suppresses bug reports.
-- **`{{SEVERITIES}}`** — set in Step 4 via `AskUserQuestion`. Comma-separated list of severities to process (`high`, `high,medium`, or `high,medium,low`). Lifetime: Step 4 onward.
-- **`{{L1_LAYER}}`**, **`{{L2_LAYER}}`**, **`{{L3_LAYER}}`** — set in the Step 4 pre-loop. Each is a one-paragraph description of the framework, test directory, and run command for that escalation level on this project, decided once from `.qa/knowledge/testing/` and `.qa/knowledge/toolchain/`. `{{L3_LAYER}}` may be `"L3 collapses to L2 — project documents no live-runtime driver"`. Lifetime: Step 4 and Step 5.
-- **`{{INFRA_STATUS}}`** — set in the Step 4 pre-loop. Either `"live runtime RUNNING via .qa/scripts/run.sh — endpoint: <url>; healthcheck OK"` or `"no live runtime — L3 not applicable on this project"`. Lifetime: Step 4 and Step 5.
+- **`{{SEVERITIES}}`** — set in Step 4 via `AskUserQuestion`. Comma-separated list of severities to process (`critical,high`, `critical,high,medium`, or `critical,high,medium,low`). `critical` is always included alongside `high`. Lifetime: Step 4 onward.
+- **`{{L1_LAYER}}`**, **`{{L2_LAYER}}`**, **`{{L2_FALLBACK_LAYER}}`** — set in the Step 4 pre-loop. Each is a one-paragraph description of the framework, test directory, and run command, decided once from `.qa/knowledge/testing/` and `.qa/knowledge/toolchain/`. `{{L1_LAYER}}` is the unit/isolation layer (proof of existence); `{{L2_LAYER}}` is the most production-faithful environment for proving impact — either a live-runtime external driver or, when the project documents none, the in-process integration layer; `{{L2_FALLBACK_LAYER}}` is the in-process integration fallback for L2 (or the literal `none — L2 has no lower-fidelity fallback on this project`), usable only when a bug cannot be reproduced at `{{L2_LAYER}}`. Lifetime: Step 4 and Step 5.
+- **`{{INFRA_STATUS}}`** — set in the Step 4 pre-loop. Either `"live runtime RUNNING via .qa/scripts/run.sh — endpoint: <url>; healthcheck OK"` or `"no live runtime — L2 runs in-process on this project"`. Lifetime: Step 4 and Step 5.
 - **`{{GROUP_BLOCK_FROM_TARGETS.MD}}`** — per bug-finder spawn. The verbatim group block from `.qa/targets.md`: one `- [ ] Group: …` line plus its indented numbered items. Lifetime: one bug-finder invocation.
-- **`{{ISSUE_PATH_FROM_QUERY}}`** — per poc-writer / investigator spawn. One line of `scripts/query-issues.sh` output (a path under `.qa/issues/`). Lifetime: one agent invocation.
+- **`{{ISSUE_PATH_FROM_QUERY}}`** — per poc-writer / adversary (skeptic, advocate) / assessor spawn. One line of `scripts/query-issues.sh` output (a path under `.qa/issues/`). Lifetime: one agent invocation. `{{ISSUE_STEM}}` is the same path's filename without `.md`, used to build the `.qa/tmp/assessment/<stem>.{skeptic,advocate}.md` report paths in Step 5.
+- **`{{EXEC_MODE}}`** — per poc-writer spawn (Step 4). Either `shared` (siblings may share the live runtime — use unique IDs, no global runtime mutations) or `exclusive` (this poc-writer runs alone — global runtime mutations permitted). Decided by the lane that dispatched the agent (Step 4 Pre-loop D / Iteration). Lifetime: one poc-writer invocation.
 
 ## Orchestrator Rules
 
-- You **MUST NOT** review code, modify source files, create issue files, or write POCs yourself. All of that is delegated to subagents.
-- You **MUST** execute steps in numeric order. You **MUST NOT** skip a step unless the step itself says so (e.g., "SHOULD skip if the input is empty").
-- You **MUST** wait for every spawned agent to complete before moving to the next step.
-- You **MUST** surface any human tickets created during the run.
-- You **own the infrastructure lifecycle for L3 tests.** When the project documents a live-runtime driver, you start it once in the Step 4 pre-loop, verify it with healthcheck, leave it up through Step 4 and Step 5 (both poc-writers and investigators may rerun L3 tests against it), and stop it after Step 5. Subagents **MUST NOT** call `.qa/scripts/run.sh`, `.qa/scripts/stop.sh`, `.qa/scripts/infra-start.sh`, or `.qa/scripts/infra-stop.sh` themselves.
-- You **decide the L1/L2/L3 test-layer mapping once** from the project's knowledge files and pass it into every poc-writer and investigator spawn. Subagents **MUST NOT** re-derive the mapping from the knowledge files — the orchestrator's decision is authoritative for the run.
+The shared orchestrator contract — role, agent-spawning rules, step discipline, and the `.qa/` invariant — lives in `../../references/orchestrator-contract.md` (at the qa plugin root). Read it once at the start of the run. In short: you do not review code, modify source files, create issue files, or write POCs yourself; all of that is delegated to subagents, and you execute steps in numeric order, waiting for every spawned agent before moving on.
+
+find-bugs adds two run-specific authorities on top of that contract:
+
+- You **own the infrastructure lifecycle for live-runtime L2 tests.** When the project documents a live-runtime driver, you start it once in the Step 4 pre-loop, verify it with healthcheck, leave it up through Step 4 and Step 5 (both poc-writers and assessors may rerun L2 tests against it), and stop it after Step 5. Subagents **MUST NOT** call `.qa/scripts/run.sh`, `.qa/scripts/stop.sh`, `.qa/scripts/infra-start.sh`, or `.qa/scripts/infra-stop.sh` themselves.
+- You **decide the L1/L2 test-layer mapping once** from the project's knowledge files and pass it into every poc-writer and assessor spawn. Subagents **MUST NOT** re-derive the mapping from the knowledge files — the orchestrator's decision is authoritative for the run.
 
 # The Workflow
 
@@ -251,27 +255,27 @@ Your target group is:
 
 You **MUST** ask the user which severity levels they want POCs for. Use the `AskUserQuestion` tool with these options:
 
-- `high` only
-- `high + medium`
-- `all (high + medium + low)`
+- `critical + high`
+- `critical + high + medium`
+- `all (critical + high + medium + low)`
 
-Store the answer as a comma-separated list `{{SEVERITIES}}` (e.g. `high`, `high,medium`, `high,medium,low`). Suspected issues whose severity is not in `{{SEVERITIES}}` are **skipped entirely in this step** — they stay `suspected` and are surfaced in the Step 6 summary as "deferred".
+Store the answer as a comma-separated list `{{SEVERITIES}}` (e.g. `critical,high`, `critical,high,medium`, `critical,high,medium,low`). `critical` is always included alongside `high` — it is the most severe tier and must never be filtered out when high is processed. Suspected issues whose severity is not in `{{SEVERITIES}}` are **skipped entirely in this step** — they stay `suspected` and are surfaced in the Step 6 summary as "deferred".
 
-### Pre-loop B: decide the L1/L2/L3 test-layer mapping
+### Pre-loop B: decide the test-layer mapping
 
-You **MUST** read `.qa/knowledge/testing/index.md` and `.qa/knowledge/toolchain/index.md` and decide, once for the whole run, what L1, L2, and L3 mean on this project. The decision is then passed verbatim into every poc-writer and investigator spawn — subagents do not re-decide.
-
-Map each level to a framework + test directory + run command:
+You **MUST** read `.qa/knowledge/testing/index.md` and `.qa/knowledge/toolchain/index.md` and decide, once for the whole run, the environments the poc-writer uses. The poc-writer proves a bug with **two test types** — L1 (proof of existence) and L2 (proof of impact) — and L2 has a **primary** (highest-fidelity) environment plus an **optional integration fallback** for bugs that genuinely cannot be reproduced at the primary. Map each to a framework + test directory + run command. The decision is passed verbatim into every poc-writer and assessor spawn — subagents do not re-decide.
 
 - **`{{L1_LAYER}}`** — the project's unit-test layer (most isolated, in-process). Pick the framework `.qa/knowledge/testing/index.md` lists with the most isolated setup (typically labeled "unit", or the framework that uses an in-memory mock environment).
-- **`{{L2_LAYER}}`** — the project's integration layer (in-process, exercises the real verification chain). Pick the framework that wires the buggy module up with its real callers and validation. May be the same framework as L1 if the project does not separate them — if so, say so explicitly in the value.
-- **`{{L3_LAYER}}`** — the project's end-to-end / external-driver layer that talks to a live runtime. Pick the framework documented for talking to a separately-running instance through its external interface (HTTP/RPC/CLI/SDK/on-the-wire client). **If `.qa/knowledge/toolchain/index.md` lists `.qa/scripts/run.sh` as `N/A` OR `.qa/knowledge/testing/index.md` documents no external-driver framework, set `{{L3_LAYER}}` to the literal string `L3 collapses to L2 — project documents no live-runtime driver`.**
+- **`{{L2_LAYER}}`** — the **most production-faithful environment the project supports** for proving real impact through the real verification chain. Decide between two cases and **state in the value which one it is**, because that decides whether a live runtime comes up:
+  - **Live runtime available** — if `.qa/knowledge/testing/index.md` documents an end-to-end / external-driver framework AND `.qa/knowledge/toolchain/index.md` does **not** list `.qa/scripts/run.sh` as `N/A`: set `{{L2_LAYER}}` to that external-driver layer (the framework for talking to a separately-running instance through its external interface — HTTP/RPC/CLI/SDK/on-the-wire client). This is the preferred L2.
+  - **In-process only** — otherwise: set `{{L2_LAYER}}` to the project's in-process integration layer — the framework that wires the buggy module up with its real callers and validation (no mocked safeguards). May be the same framework as L1 if the project does not separate them; if so, say so explicitly in the value.
+- **`{{L2_FALLBACK_LAYER}}`** — the project's in-process **integration** layer (real callers + validation, no mocked safeguards), offered as the lower-fidelity fallback for L2. Set it to that integration framework **only when `{{L2_LAYER}}` is a live-runtime layer and a distinct in-process integration layer exists**. Otherwise — when `{{L2_LAYER}}` is already the in-process integration layer, or the project has no separate integration layer — set `{{L2_FALLBACK_LAYER}}` to the literal string `none — L2 has no lower-fidelity fallback on this project`. The poc-writer may only use this fallback after documenting that the bug is impossible to reproduce at `{{L2_LAYER}}`.
 
 If the knowledge files are missing or skeletal, create `.qa/tickets/human-<timestamp>.md` and **STOP** — qa-onboarding is the upstream skill that produces them and the run cannot continue without a defensible mapping.
 
-### Pre-loop C: bring up infrastructure (if L3 uses live runtime)
+### Pre-loop C: bring up infrastructure (if the primary L2 uses a live runtime)
 
-If `{{L3_LAYER}}` is the collapsed value, set `{{INFRA_STATUS}}` to `"no live runtime — L3 not applicable on this project"` and skip the rest of this sub-step.
+If `{{L2_LAYER}}` is the in-process integration layer (no live-runtime driver), set `{{INFRA_STATUS}}` to `"no live runtime — L2 runs in-process on this project"` and skip the rest of this sub-step.
 
 Otherwise:
 
@@ -282,10 +286,40 @@ Otherwise:
 
 The runtime stays up through Step 4 and Step 5. The orchestrator stops it after Step 5 (see "Post-loop infrastructure shutdown" below).
 
+### Pre-loop D: how to classify an issue as runtime-exclusive
+
+Most poc-writers are safe to run in parallel: L1 tests run in-process with isolated mock state, and live-runtime L2 tests sharing the runtime are kept from colliding by the unique-ID isolation directive. But some bugs can only be reproduced by a **global, non-isolatable mutation of the shared live runtime** — and unique IDs cannot protect siblings from those. If two such tests (or one such test and any other live-runtime L2 test) run at once, they corrupt each other and produce false results. These must run **alone**.
+
+Classify a suspected issue as **runtime-exclusive** when reproducing it through the live runtime would require any of:
+
+- a runtime/chain **upgrade** or **migration** (`on_runtime_upgrade`, storage-version bumps, spec-version changes, genesis/storage migrations);
+- a **global parameter or governance/sudo change** that alters shared runtime config for all callers;
+- **chain control** that affects everyone: halt/pause/emergency-stop, restart, fork, re-org, finalization or block-production control;
+- **advancing shared time/blocks** in a way other in-flight tests would observe.
+
+To classify, read the issue's `feature` label, `file:` paths, and "Code Path"/body for those signals. **Also honor an explicit hint**: if the issue frontmatter carries `runtime_exclusive: true` (set by a bug-finder, or by a prior poc-writer that hit this wall), treat it as exclusive regardless of keywords.
+
+Two rules:
+
+- **This classification only applies when a live runtime is up.** If `{{L2_LAYER}}` runs in-process (`{{INFRA_STATUS}}` says no live runtime), there is no shared runtime — every issue is parallel-safe and the exclusive lane stays empty.
+- **When unsure, classify exclusive.** A false-exclusive only costs a little parallelism; a false-shared corrupts sibling tests.
+
 ### Iteration
 
-1. You **MUST** run `scripts/query-issues.sh suspected {{SEVERITIES}}` from the project root. Each line of stdout is the path to a suspected issue under one of the selected severities. If the output is empty → **LOOP EXIT**.
-2. Take up to **3** paths from the query output. Spawn the registered `poc-writer` plugin agent (`subagent_type: "poc-writer"`) once per path in **PARALLEL** (i.e. batch size 3, so at most 3 poc-writers run at once). Use this prompt template for each agent:
+Process suspected issues with **two lanes** and a single concurrency budget of **3**:
+
+- **Shared lane** — parallel-safe issues, run as a rolling window of up to 3.
+- **Exclusive lane** — runtime-exclusive issues, run strictly **one at a time and alone** (no other poc-writer of either lane in flight).
+
+**Concurrency contract** (you **MUST** uphold every rule):
+
+- **INVARIANT** — at most 3 poc-writers concurrent; a runtime-exclusive poc-writer runs **alone** (it is the only poc-writer in flight while it runs).
+- **ON each entry and each agent return** — run `scripts/query-issues.sh suspected {{SEVERITIES}}` (the set changes as agents move/relabel files), then classify each path (Pre-loop D):
+  - While **shared** issues remain unspawned, the window has a free slot (`< 3` in flight), and **no exclusive agent is in flight** → spawn one shared poc-writer (`Execution mode: shared`) with `run_in_background: true`.
+  - Else, if **no shared** issues remain unspawned, the window is **empty** (0 in flight), and **exclusive** issues remain → spawn exactly **one** exclusive poc-writer (`Execution mode: exclusive`) and spawn nothing else until it returns.
+- **ON rate-limit error from a spawn** — stop spawning new agents, let in-flight ones finish, report the limit hit, and **STOP**.
+
+Use this prompt template for each agent (fill `Execution mode` with the lane that dispatched it):
 
 ```
 The issue is {{ISSUE_PATH_FROM_QUERY}}
@@ -293,19 +327,24 @@ The issue is {{ISSUE_PATH_FROM_QUERY}}
 Test-layer mapping for this project (decided by orchestrator — use these exactly, do not re-derive):
 - L1: {{L1_LAYER}}
 - L2: {{L2_LAYER}}
-- L3: {{L3_LAYER}}
+- L2 fallback: {{L2_FALLBACK_LAYER}}
 
 Infrastructure: {{INFRA_STATUS}}
+Execution mode: {{EXEC_MODE}}
 
 Do NOT call .qa/scripts/run.sh, .qa/scripts/stop.sh, .qa/scripts/infra-start.sh, or .qa/scripts/infra-stop.sh — the orchestrator owns infrastructure lifecycle. If the runtime appears unhealthy during your test, create a human ticket and stop.
 
 For test isolation (parallel poc-writers may share the same live runtime): use unique IDs derived from the current nanosecond timestamp or this issue's filename for any account, key, namespace, tenant, or other identifier your test creates. Do not hardcode IDs that could collide with a sibling poc-writer's test.
 ```
 
-3. Wait for all agents in the batch to complete before starting the next iteration. The poc-writer may move the issue file between severity subdirs (e.g. to `invalid/` if can't-reproduce, or to a different severity dir if it corrected the severity) — that is expected.
-4. Return to step 1. Do not assume the set of suspected issues stayed the same — the loop **MUST** re-run the query. Files the previous batch moved will not reappear; files whose severity changed to one outside `{{SEVERITIES}}` will also drop out.
+Where `{{EXEC_MODE}}` is one of:
 
-**LOOP EXIT:** `scripts/query-issues.sh suspected {{SEVERITIES}}` returns an empty output.
+- `shared` — siblings may be running against the same live runtime. Use unique IDs; do **not** perform any global runtime mutation (upgrade, migration, global-param/governance change, halt/restart, shared-clock advance).
+- `exclusive` — you are the only poc-writer using the live runtime; global runtime mutations are permitted because no sibling can be corrupted.
+
+The poc-writer may move the issue file between severity subdirs (e.g. to `invalid/` if can't-reproduce, or to a different severity dir if it corrected the severity) — that is expected. A `shared`-mode poc-writer that discovers its bug genuinely needs a global runtime mutation sets `runtime_exclusive: true` on the issue and leaves it `suspected`; the next query re-classifies it into the exclusive lane.
+
+**LOOP EXIT:** `scripts/query-issues.sh suspected {{SEVERITIES}}` returns empty output **and** no poc-writer is in flight.
 
 **VERIFY** (after the loop exits):
 
@@ -313,33 +352,75 @@ For test isolation (parallel poc-writers may share the same live runtime): use u
 - [ ] Every issue in `{{SEVERITIES}}` that was suspected now has `status: reproduced` (still in its severity subdir) or `status: can't-reproduce` (moved under `.qa/issues/invalid/`).
 - [ ] For every issue with `status: reproduced`, the `poc:` field **MUST** point to a test file in the **project's codebase** (not under `.qa/`) and the POC section **MUST** show `Test status: GREEN (passing)`.
 
-## Step 5: Investigation
+## Step 5: Assessment
 
-**LOOP** — skeptically investigate each reproduced bug. Repeat the iteration below until the exit condition is met.
+**LOOP** — skeptically assess each reproduced bug through an adversarial debate. Repeat the iteration below until the exit condition is met.
+
+Each reproduced bug is assessed by a **three-agent debate that you, the orchestrator, drive** — because spawning subagents requires the spawn tool, and **a subagent cannot spawn subagents**, so the agents themselves cannot run the debate. Per issue:
+
+1. spawn `assessment-skeptic` (argues the bug is wrong / overrated) **and** `assessment-advocate` (argues it is real / underrated) **in parallel** — both independently re-run the PoC and write an evidence-tagged report to `.qa/tmp/assessment/`;
+2. when **both** reports exist, spawn the `assessor` (the arbiter) with **both report paths** — it weighs the evidence, spot-checks the decisive contested claims, and writes the verdict into the issue file. The assessor does **not** spawn anything.
 
 ### Iteration
 
-1. You **MUST** run `scripts/query-issues.sh reproduced {{SEVERITIES}}` from the project root (reusing `{{SEVERITIES}}` from Step 4). Each line of stdout is the path to an issue file with `status: reproduced` under one of the selected severities. If the output is empty → **LOOP EXIT**.
-2. Spawn the registered `investigator` plugin agent (`subagent_type: "investigator"`) once per returned path in **PARALLEL** and wait for all of them to finish. Use this prompt template for each agent:
+Maintain a per-issue state machine and a concurrency budget of **3 issues in flight** (each issue is at the **debate** stage — its 2 adversaries running — or the **arbiter** stage — its 1 assessor running). The hard ceiling is therefore ≤ 6 adversaries + ≤ 3 assessors; in practice keep `concurrent_agents` modest and never exceed 3 issues.
+
+1. You **MUST** run `scripts/query-issues.sh reproduced {{SEVERITIES}}` from the project root (reusing `{{SEVERITIES}}` from Step 4). Each line of stdout is a `status: reproduced` issue path. If the output is empty AND no debate or arbiter is in-flight → **LOOP EXIT**.
+2. **Concurrency contract** (uphold every rule):
+   - **INVARIANT** — at most 3 issues in flight at any moment.
+   - **ON a free issue slot** (fewer than 3 issues in flight) and an unstarted reproduced issue exists → start its **debate**: in a single message spawn the `assessment-skeptic` and `assessment-advocate` plugin agents (`subagent_type` exactly those; **never** a generic type like `Explore` — it silently runs a weaker model and guts the debate), both `run_in_background: true`, using the **adversary prompt** below. Derive the report paths from the issue stem (the filename without `.md`):
+     - skeptic → `.qa/tmp/assessment/<issue-stem>.skeptic.md`
+     - advocate → `.qa/tmp/assessment/<issue-stem>.advocate.md`
+   - **ON both adversaries of an issue returning** — confirm both report files exist, then spawn the `assessor` plugin agent (`subagent_type: "assessor"`, `run_in_background: true`) for that issue using the **arbiter prompt** below, passing both report paths. If one adversary died without writing its report, re-spawn that one once; if it fails again, spawn the assessor anyway and tell it the other report is missing. That issue stays in flight (now at the arbiter stage) — it does **not** free its slot until the assessor returns.
+   - **ON an assessor returning** — that issue is done; its slot frees. Re-run the query (sub-step 1) and fill the slot.
+   - **ON rate-limit error from a spawn** — stop spawning new agents, let in-flight ones finish, report the limit hit, and **STOP**.
+
+**Adversary prompt** (skeptic and advocate — identical except the report path):
 
 ```
 The issue is {{ISSUE_PATH_FROM_QUERY}}
+Write your report to {{ROLE_REPORT_PATH}}
 
-Test-layer mapping for this project (decided by orchestrator — this is the source of truth when validating the poc-writer's level claim):
+Scope: {{SCOPE}}
+
+Test-layer mapping for this project (decided by orchestrator — source of truth for poc-level; do not re-derive):
 - L1: {{L1_LAYER}}
 - L2: {{L2_LAYER}}
-- L3: {{L3_LAYER}}
+- L2 fallback: {{L2_FALLBACK_LAYER}}
 
 Infrastructure: {{INFRA_STATUS}}
 
 Do NOT call .qa/scripts/run.sh, .qa/scripts/stop.sh, .qa/scripts/infra-start.sh, or .qa/scripts/infra-stop.sh — the orchestrator owns infrastructure lifecycle. The runtime above is already up; reuse it for any test re-run. If the runtime appears unhealthy, create a human ticket and stop.
 
-For test isolation (parallel investigators may share the same live runtime): when re-running a poc-writer's test or writing a fresh exploratory check, use unique IDs derived from the current nanosecond timestamp or this issue's filename. Do not collide with sibling investigators.
+For test isolation (your sibling adversary and other issues' debates share this runtime): derive every ID your re-runs create from this issue's filename + your role name + the nanosecond clock.
 ```
 
-3. Return to step 1. Do not assume the set of reproduced issues stayed the same — the loop **MUST** re-run the query.
+**Arbiter prompt** (the `assessor`, spawned only after both reports exist):
 
-**LOOP EXIT:** `scripts/query-issues.sh reproduced {{SEVERITIES}}` returns an empty output.
+```
+The issue is {{ISSUE_PATH_FROM_QUERY}}
+
+Adversary reports (read BOTH):
+- skeptic: .qa/tmp/assessment/{{ISSUE_STEM}}.skeptic.md
+- advocate: .qa/tmp/assessment/{{ISSUE_STEM}}.advocate.md
+
+Scope: {{SCOPE}}
+
+Test-layer mapping for this project (decided by orchestrator — source of truth when validating the poc-writer's level claim):
+- L1: {{L1_LAYER}}
+- L2: {{L2_LAYER}}
+- L2 fallback: {{L2_FALLBACK_LAYER}}
+
+Infrastructure: {{INFRA_STATUS}}
+
+Do NOT call .qa/scripts/run.sh, .qa/scripts/stop.sh, .qa/scripts/infra-start.sh, or .qa/scripts/infra-stop.sh — the orchestrator owns infrastructure lifecycle. The runtime above is already up; reuse it for any spot-check re-run. If the runtime appears unhealthy, create a human ticket and stop.
+
+For test isolation (other issues' debates may share this runtime): derive every ID your spot-check re-runs create from this issue's filename + the nanosecond clock.
+```
+
+Where `{{ROLE_REPORT_PATH}}` is the skeptic/advocate path above and `{{ISSUE_STEM}}` is the issue filename without `.md`.
+
+**LOOP EXIT:** `scripts/query-issues.sh reproduced {{SEVERITIES}}` returns empty output AND no debate or arbiter is in-flight.
 
 **VERIFY** (after the loop exits):
 
@@ -381,7 +462,7 @@ Only enter this phase if every VERIFY condition above passed. You **MUST** tell 
 - **Coverage**: how many targets reviewed, how many source files annotated.
 - **Issues found**: total count (from `scripts/query-issues.sh --counts`).
 - **Breakdown by final status**:
-  - `confirmed` — real, verified bugs reaching in-scope behavior (list each with severity, title, file, and POC link)
+  - `confirmed` — real, verified bugs reaching in-scope behavior (list each with severity, likelihood, title, file, and POC link)
   - `known` — real but already known issues (documented, audit-reported, or already fixed)
   - `challenged` — rejected findings with brief reason
   - `out-of-scope` — real bugs whose buggy code and effect both lie outside the user-specified scope (list informationally; severity reflects real impact)
@@ -389,3 +470,19 @@ Only enter this phase if every VERIFY condition above passed. You **MUST** tell 
 - **Human tickets**: any tickets in `.qa/tickets/human-*.md` needing attention.
 - **Knowledge updates**: which tech-writer tickets were processed, which (if any) remain open.
 - **Warnings**: any uncovered targets from Step 2, or any other warnings accumulated during the run.
+
+## Step 6.5: Snapshot annotated files
+
+After the Phase B report, write a snapshot of every file in scope that contains a `@qa-review:` annotation. This baseline is read by `qa-migrate-annotations` to reconcile annotations after a future `git checkout` / `git pull` / `git rebase` / `git merge`. Each run **appends a new snapshot** under `.qa/annotations-snapshots/<id>/` — prior snapshots are never overwritten, so the store keeps a per-run history that migration can pick from.
+
+Invoke the shared snapshot script from the sibling `migrate-annotations` skill:
+
+```bash
+../migrate-annotations/scripts/snapshot.sh "<SCOPE>"
+```
+
+Where `<SCOPE>` is the user-supplied scope from Step 1 (e.g. `src/`, `.`). Resolve the path correctly when this skill is plugin-installed — the sibling `migrate-annotations` skill lives at the same relative position regardless of install path.
+
+If the script errors (missing scope path, permission issue, etc.), surface the error to the user as a one-line **Warning** under the Phase B report. Do not abort the run — at this point the find-bugs work is already complete; a missing snapshot just means a future `qa-migrate-annotations` invocation will be a no-op until find-bugs is re-run.
+
+The snapshot writer appends a new `.qa/annotations-snapshots/<id>/` each run, so re-running find-bugs adds a fresh baseline of the current annotated state without discarding earlier ones.

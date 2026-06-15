@@ -26,7 +26,7 @@ digraph qa_find_bugs {
     bug_finders    [shape=box     label="Spawn bug-finders for unchecked\ngroups (1–3 targets each) —\nPARALLEL sliding window, max 10,\nreplenish 1-for-1"];
     mark_done      [shape=box     label="As each returns:\nflip group's - [ ] -> - [x]\nin .qa/targets.md"];
     drained        [shape=diamond label="All bug-finders\nthis iteration done?"];
-    verify2        [shape=box     label="VERIFY (Step 2):\nno uncovered targets,\n@qa-review annotations present"];
+    verify2        [shape=box     label="VERIFY (Step 2):\nno uncovered targets,\nreasoning markers counted,\n@qa-review annotations present"];
 
     correlator     [shape=box     label="Step 3: spawn explorer-complex\nonce (foreground) — same\nprompt-pointer pattern as other agents"];
     corr_result    [shape=diamond label="correlator final line?"];
@@ -207,6 +207,7 @@ Your target group is:
 **VERIFY** (after the loop exits):
 
 - [ ] There are no uncovered targets under the scope (every `- [ ] Group: …` line in `.qa/targets.md` is now `- [x]`).
+- [ ] **Reasoning markers counted.** Read each `bug-finder`'s **Reasoning-markers recap** (and the `explorer`'s in-narration markers), grep for `[Feynman:`, `[Socratic:`, and `[Inversion:`, and report the total marker count to the user. For each reviewed file (a file an agent annotated with `@qa-review`, or any recap line) that carries **zero** markers — and for any bug-finder that returned no recap — record a **workflow warning** naming the file and the agent: a zero-marker reviewed file is a shallow pass. This warning is surfaced in the Step 6 report; it does **not** STOP the run. (Full duty in `../../references/orchestrator-contract.md` → "Reasoning markers".)
 
 ## Step 3: Complex Bug Correlation
 
@@ -469,7 +470,7 @@ Only enter this phase if every VERIFY condition above passed. You **MUST** tell 
   - `can't-reproduce` — could not be proven with POC
 - **Human tickets**: any tickets in `.qa/tickets/human-*.md` needing attention.
 - **Knowledge updates**: which tech-writer tickets were processed, which (if any) remain open.
-- **Warnings**: any uncovered targets from Step 2, or any other warnings accumulated during the run.
+- **Warnings**: any uncovered targets from Step 2, the Step-2 reasoning-marker total and any zero-marker reviewed-file warnings, or any other warnings accumulated during the run.
 
 ## Step 6.5: Snapshot annotated files
 

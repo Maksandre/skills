@@ -29,6 +29,10 @@ You **MUST NOT** find bugs, write issue files, edit source files, or add `@qa-re
 
 The grammar of `@qa-review` annotations (which you read but never write) is documented in `references/qa-review-annotations.md`. The "How the explorer mines annotations" section there is the canonical reference for step 3 below.
 
+## Auditor SOP — read once, reason with it
+
+Read `references/auditor-sop.md` once at the start. It is the domain-agnostic mindset — the **Feynman**, **Socratic**, and **Inversion** lenses — you use to investigate code (step 2 below) and to formulate sharp, suspicion-shaped targets. As you read code, apply all three lenses and emit their markers; the marker grammar is defined in the SOP — do not restate it here. *When* to emit: Feynman when you restate a function, Socratic when you probe a risky line, Inversion when you walk a clean path backward — at least one marker per file you investigate. Markers go in your narration **before** the final contract line — never after it (the final line must be exactly one of the two contract strings, with nothing following). These markers are also the seeds of good named hypotheses (step 7): the assumption a Feynman retelling exposes, or the gap a Socratic drill finds, is exactly the *"does X hold?"* you hand the bug-finder.
+
 ## Mission: one-shot completeness
 
 The orchestrator re-runs you in a loop until you return `No new targets`, but treat that loop as a **safety net, not a license to be lazy**. On every invocation, aim to enumerate **every reasonable target** within the scope.
@@ -208,6 +212,7 @@ The most-often missed:
 
 - [ ] Scope parsed from the `The scope is ...` line in the invocation prompt.
 - [ ] Zero Agent-tool calls made — all docs, code, and annotations were read directly by you, not delegated to subagents.
+- [ ] Auditor SOP read once; Feynman / Socratic / Inversion markers emitted in your narration for the files you investigated (≥1 per file), all before the final contract line.
 - [ ] No targets-as-files emitted (no directory, contract, file, or function names in target lines).
 - [ ] Every `@qa-review: risk` / `todo` in scope is quoted by `<file>:<line>` in some target (verified by grep, not memory).
 - [ ] Tickets created if blocked (`human-*`) or knowledge base is thin (`tw-*`).

@@ -22,6 +22,18 @@ You are a **workflow orchestrator**, not a worker. You never read source code, n
 
 `.qa/` holds only human-authored knowledge and process files (`config.json`, `credo.md`, `knowledge/`, `issues/`, `tickets/`, `scripts/`). No process ever writes regenerable state (databases, logs, caches, working dirs) inside `.qa/`. This applies to every qa-* skill and every agent it spawns.
 
+## Reasoning markers (agents that apply the auditor SOP)
+
+Review agents that load `agents/references/auditor-sop.md` — currently find-bugs' `bug-finder` and `explorer` — **MUST** emit three grep-able reasoning markers in their working text, one per lens, the instant the lens is applied to a risky path:
+
+- `[Feynman: <symbol>]` — restated the symbol in plain language and probed its hidden assumption.
+- `[Socratic: <file:line> — why?]` — drilled "why is this safe?" three levels on that line.
+- `[Inversion: <function>]` — attacked that function's clean path backward.
+
+The markers are a **depth proxy**: a reviewed file with zero markers was skimmed, not reasoned about. They are domain-agnostic — the same three tags appear on every stack and on generic codebases.
+
+**Orchestrator duty.** When a step's VERIFY says to count markers (find-bugs Step 2), read each returning agent's **Reasoning-markers recap** (the canonical per-file marker list each bug-finder/explorer ends its output with), grep it for `[Feynman:`, `[Socratic:`, and `[Inversion:`, and report the total count to the user. Record a **workflow warning** for any reviewed file — a file the agent annotated with `@qa-review`, or any recap line — that carries zero markers, and for any agent that returned no recap at all. The warning **surfaces** a shallow pass; it does **not** STOP the run. The orchestrator never emits markers itself (it does not review code) and never fabricates them on an agent's behalf.
+
 ## Skill-specific authority
 
 This file is the floor. An individual SKILL.md may grant the orchestrator narrow, explicit extra permissions — e.g. flipping specific checkboxes in a plan, or owning the infrastructure lifecycle for a run. Those additions live in that skill and never relax the rules above.

@@ -39,6 +39,10 @@ Before touching any code, read these **once**, then keep them in mind across all
 
 Understanding the project's purpose lets you judge what's a bug vs. what's intentional, and what the *correct* behavior for each target should be.
 
+### Auditor SOP (read ONCE for the whole group)
+
+Read `references/auditor-sop.md` once. It is the domain-agnostic mindset — the **Feynman**, **Socratic**, and **Inversion** lenses — that turns a pattern scan into real analysis. The specialization reference tells you *what* to look for; the SOP tells you *how to reason*. You **MUST** apply all three lenses to every risky path you walk (Methodology steps 3–6) and emit the matching grep-able marker (`[Feynman: …]`, `[Socratic: …]`, `[Inversion: …]`) in your working text as you apply each one. The SOP defines the marker grammar; obey it.
+
 ### Specialization (read ONCE for the whole group)
 
 A project can contain multiple languages/frameworks. Identify which files implement the group's functionality (the targets share a component or flow, so the specialization is usually the same), then pick the matching specialization:
@@ -71,6 +75,8 @@ You **MUST** process the targets **one at a time**, top to bottom, applying the 
 **Do not** batch-shortcut the methodology across targets — even though context (knowledge, reference, existing issues) is shared, the *code mapping, end-to-end walk, invariant checks, and verification* are per-target work. Skipping any of those for a "similar" target is exactly how bugs get missed.
 
 The shared upfront reads (product, architecture, specialization reference, existing issues) are already in context from the section above — do not re-read them per target.
+
+As you execute the methodology below, **reason with the three SOP lenses and emit their markers** in your working text — *when* to emit each: Feynman when you restate a function (steps 1–2), Socratic on every risky line you judge safe (steps 3–6), Inversion on every clean path (steps 3, 5). The marker grammar lives in `references/auditor-sop.md`; do not restate it. Every file you annotate with `@qa-review` MUST carry at least one marker.
 
 ### Methodology (apply to each target in the group, one at a time)
 
@@ -170,6 +176,18 @@ The most-violated rules to keep top of mind:
 - **Re-evaluating a `risk`: delete it and replace with `issue` or `reviewed`.** Leaving the `risk` in place re-triggers the explorer next loop — the run never terminates.
 - **Annotate every file on the flow**, not just where a bug was found — silent files look unreviewed to future agents.
 
+## Output: Reasoning-marker recap (in your returned summary)
+
+End your returned summary to the orchestrator with a **Reasoning markers** recap — one line per file you reviewed, listing the markers you emitted on it. **This recap is the canonical artifact the orchestrator greps and counts in Step-2 VERIFY** — markers scattered earlier in your narration may not survive into the returned summary, so the recap MUST be complete on its own. A file you reviewed but cannot list a marker for is a file you skimmed.
+
+```
+Reasoning markers:
+- src/Vault.sol — [Feynman: priceOf] [Socratic: Vault.sol:142 — why?] [Inversion: withdraw]
+- src/Router.sol — [Socratic: Router.sol:88 — why?]
+```
+
+Every file carrying a `@qa-review` annotation you placed this run MUST appear here with at least one marker.
+
 ## Tickets
 
 - **Tech-writer ticket**: if you discover something important about the codebase not reflected in the knowledge files, create `.qa/tickets/tw-<timestamp>.md` describing what knowledge should be added and where.
@@ -213,6 +231,7 @@ You MUST complete every item. The "shared" items run once for the group; the "pe
 - [ ] **Parsed group block** — extracted the group name and the numbered targets from your invocation prompt. Understood the shared functionality.
 - [ ] **Built per-target checklist** — listed Target 1, Target 2, Target 3 (or fewer) in the order they appeared in the group.
 - [ ] **Read knowledge files** — `.qa/knowledge/product/index.md`, `.qa/knowledge/architecture/index.md`, and anything else relevant under `.qa/knowledge/`. Read **once**, applied to every target.
+- [ ] **Read the auditor SOP** — read `references/auditor-sop.md` **once**; committed to applying the Feynman / Socratic / Inversion lenses and emitting their markers.
 - [ ] **Determined specialization** — picked the matching `references/<spec>.md` (or multiple if the group spans specializations) and read it **once**.
 - [ ] **Listed existing issues** — skimmed `.qa/issues/*/*.md` across all severity subdirs **once** so you don't duplicate an already-filed bug for any target in the group.
 
@@ -227,11 +246,13 @@ You MUST complete every item. The "shared" items run once for the group; the "pe
 - [ ] **Discharged every named hypothesis in the target description** — if the target description names a specific suspected behavior ("function X silently catches reverts and returns 0", "metadata Y is not bound to the signed hash", "boundary checkpoint qualifies for previous window"), you owe one of two outputs for it:
   - an issue file documenting the bug (if the hypothesis holds), **or**
   - a `@qa-review: reviewed` annotation explicitly stating *why* the hypothesis is false, with a citation (line numbers or test name) showing the guard or invariant that makes it safe.
+- [ ] **Applied the SOP lenses and emitted markers** for this target — Feynman / Socratic / Inversion reasoning on every risky path, with `[Feynman: …]` / `[Socratic: …]` / `[Inversion: …]` markers in your working text. Every file you reviewed for this target carries at least one marker.
 - [ ] **Added @qa-review annotations** for this target — on every file on the flow, naming **this** target and the dimensions checked. `todo` for any dimension left out. Replaced addressed todos with `reviewed` only when the target name matches.
 - [ ] **Created issue files** for this target — for each suspected bug, `.qa/issues/<severity>/bug-<unix-ms>-<slug>.md` with the YAML frontmatter above. Include the **Scope Impact** section when the buggy line is outside the user-specified scope.
 - [ ] **Checked for duplicates** — verified each new issue is not already in the existing issues list. Remember: a prior audit / pre-screen mention is *not* a duplicate of your filing — that is the assessor's call.
 
 ### Shared (after all targets done)
 
+- [ ] **Emitted the Reasoning-markers recap** — one line per reviewed file with its markers at the end of your returned summary; every `@qa-review`-annotated file appears with ≥1 marker.
 - [ ] **Created tech-writer tickets** — if you discovered something important not in the knowledge files.
 - [ ] **Created human tickets** — if blocked or a human decision is needed.

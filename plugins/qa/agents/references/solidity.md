@@ -67,6 +67,22 @@ Each `.sol` contract file or group of tightly coupled contracts. Prioritize by:
 ### Privileged Account Trust Rule
 If an exploit requires a privileged account (owner, admin, multisig) to act maliciously, treat it as **low** severity. Exception: if a lower-privileged role can unilaterally affect a higher-privileged role (privilege escalation), assess normally.
 
+## Lens overlay
+
+Stack signals for the domain-agnostic lenses in `lenses/*.md`. The lens file owns the attack; this row owns *where it surfaces in Solidity*.
+
+| Lens | Solidity signals |
+|------|------------------|
+| access-control | `onlyOwner`/role modifiers, `tx.origin`, `initializer`, `delegatecall`, `selfdestruct`, a modifier missing on one function in a family |
+| arithmetic-precision | `unchecked{}`, div-before-mul, `uint`/`int` casts, share/price math, decimals normalization, fee/interest accrual |
+| state-invariant | `totalSupply` vs sum of balances, accounting ledgers, missing post-`require`, paired storage vars |
+| asymmetry | deposit/withdraw, mint/burn, borrow/repay, wrap/unwrap — rounding in both directions |
+| boundary | first-depositor empty pool, zero address/amount, `<=` vs `<`, array length, uninitialized storage pointers |
+| economic | spot price without TWAP, single/stale oracle, flash-loan-movable liquidity, slippage/deadline, MEV ordering |
+| execution-trace | CEI violations, reentrancy (cross-function / cross-contract / read-only), ERC777 hooks, try/catch partial failure |
+| periphery | non-standard ERC20 (no return / fee-on-transfer / rebasing), inherited libs, proxy/upgrade storage, oracle/bridge adapters |
+| first-principles | NatSpec claims vs body, "trusted"/"can't happen" comments, undocumented preconditions in complex math |
+
 ## Annotation Format
 
 ```solidity

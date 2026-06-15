@@ -64,6 +64,22 @@ Each Move module (`.move` files). Prioritize by:
 ### Privileged Account Trust Rule
 If an exploit requires admin capability holders to act maliciously, treat as **low** severity. Exception: privilege escalation from lower to higher capability — assess normally.
 
+## Lens overlay
+
+Stack signals for the domain-agnostic lenses in `lenses/*.md`. The lens file owns the attack; this row owns *where it surfaces in Sui Move*.
+
+| Lens | Sui Move signals |
+|------|------------------|
+| access-control | missing capability witness (`&AdminCap`/`&TreasuryCap`), capability leak via public fn, OTW misuse, sender checks before transfer |
+| arithmetic-precision | u64/u128 multi-step logic errors, integer-division precision loss, exploitable rounding, off-by-one bounds |
+| state-invariant | shared-object field desync, accounting totals, version field not checked/incremented |
+| asymmetry | deposit/withdraw, split/join balance pairs, wrap/unwrap bypassing transfer policy |
+| boundary | zero amount, `destroy_zero` on non-zero, single-element bounds, empty dynamic field |
+| economic | epoch/timestamp staleness, liquidation/flash-loan callbacks, ordering of coin-moving calls |
+| execution-trace | flash-loan callback not validated, hot-potato consumed without obligation, shared-object interleaving |
+| periphery | dynamic field unauthorized access, package-upgrade drift, external module/oracle trust |
+| first-principles | comments asserting object safety, undocumented capability assumptions, complex shared-object logic |
+
 ## Annotation Format
 
 ```move

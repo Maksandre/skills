@@ -64,6 +64,22 @@ Each Rust program module (Anchor or native). Prioritize by:
 ### Privileged Account Trust Rule
 If an exploit requires upgrade authority or admin to act maliciously, treat as **low** severity. Exception: privilege escalation from lower to higher role — assess normally.
 
+## Lens overlay
+
+Stack signals for the domain-agnostic lenses in `lenses/*.md`. The lens file owns the attack; this row owns *where it surfaces in Solana programs*.
+
+| Lens | Solana signals |
+|------|----------------|
+| access-control | missing signer/owner checks, unvalidated PDA seeds, `has_one`/`constraint` gaps, upgrade authority, account substitution |
+| arithmetic-precision | `unchecked`/manual math, u64/u128/i64 casts, rate/price precision loss, exploitable rounding |
+| state-invariant | state desync across related accounts, accounting totals, missing discriminator/post-condition checks |
+| asymmetry | deposit/withdraw and mint/burn instruction pairs, open/close account symmetry |
+| boundary | zero amount, empty account data, rent-exempt edge, uninitialized fields, first/last in a loop |
+| economic | oracle staleness, single price source, liquidation incentives, ordering of value-moving instructions |
+| execution-trace | CPI reentrancy/confused-deputy, instruction ordering, partial-failure state, reinitialization via CPI |
+| periphery | invoked-program ID not verified, ATA vs raw token account assumptions, external program/oracle trust |
+| first-principles | comments asserting account safety, undocumented seed/authority assumptions, complex multi-account logic |
+
 ## Annotation Format
 
 ```rust

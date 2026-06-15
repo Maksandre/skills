@@ -54,6 +54,10 @@ A project can contain multiple languages/frameworks. Identify which files implem
 
 The `references/` directory sits next to this file in the plugin's `agents/` tree. Read the matching reference once — it contains the attack playbook and review methodology for that domain. If the group spans multiple specializations (rare; e.g. a cross-chain flow), read all relevant ones, also once.
 
+### Attacker lenses (read ONCE for the whole group)
+
+Read the lens library `references/lenses/*.md` once. Each lens is a domain-agnostic attacker persona owning one bug class (`access-control`, `arithmetic-precision`, `state-invariant`, `asymmetry`, `boundary`, `economic`, `execution-trace`, `periphery`, `first-principles`), plus `_seams.md` for compound bugs at lens pairs. The lenses are **stack-neutral**; the stack-specific signals for each live in the **Lens overlay** table of the specialization file you just read (`{stack}.md`). You apply the lenses as a **checklist inside this one agent** — they are NOT separate agent spawns. The methodology's lens-checklist step (below) tells you when to run them.
+
 ### Existing issues (read ONCE for the whole group)
 
 List `.qa/issues/*/*.md` (all severity subdirs) and skim the titles / frontmatter. Keep this list in mind for every target in the group. Do **not** create a duplicate issue for a bug already filed against any target's behavior.
@@ -101,7 +105,15 @@ As you execute the methodology below, **reason with the three SOP lenses and emi
 
 4. **Check invariants and business rules.** For each invariant or rule the target implies (or that the product doc names), verify the code actually enforces it on every path. A rule enforced on the happy path but bypassed on the error path is a bug.
 
-5. **Attacker and privilege analysis.** Who can trigger this flow? What can a regular user vs. an authenticated user vs. an admin do? Where are the privilege boundaries, and are they checked before state-changing operations?
+5. **Attacker and privilege analysis — run the lens checklist.** Who can trigger this flow? What can a regular user vs. an authenticated user vs. an admin do? Where are the privilege boundaries, and are they checked before state-changing operations?
+
+   Then pass the target through the **lens checklist** (`references/lenses/*.md`) — one agent, one pass; each lens is a *question you ask of this same code*, not a separate spawn:
+   - **Apply every lens whose `Tells` match the target's surface.** Skip a lens only when its bug class is structurally absent from this target — and say which and why in the coverage line.
+   - **A lens that finds a bug → file the issue** with `lens: <name>` in the frontmatter (see Issue File Format). The finding's body should make clear which attack move surfaced it.
+   - **A lens that finds nothing → no finding.** Lenses are prompts, not quotas: never invent or pad a finding just to "use" a lens. (≥5 lenses firing on a non-trivial target is typical, not a target to hit.)
+   - **After the pass, run `_seams.md`** — chain "clean enough to drop" observations from two lenses into a compound finding only when the chain is concrete in current code; tag it `lens: _seams`.
+   - **Read stack signals from the `{stack}.md` Lens overlay**, not from the lens file — the lens is stack-neutral.
+   - **Emit one coverage line per target** (see Output: Lens coverage).
 
 6. **Verify before reporting.** For each suspected bug, trace the exact code path one more time. Verify there are no guards, handlers, or validation you missed. Read the callers. Read the tests (a passing test for the bug means you misread the code; a missing test is itself notable). Check if the observed behavior is intentional per the product doc.
 
@@ -131,6 +143,7 @@ title: "<concise bug title>"
 status: suspected
 severity: high | medium | low
 file: "<primary file path where bug manifests>"
+lens: "<the lens that surfaced this bug — access-control | arithmetic-precision | state-invariant | asymmetry | boundary | economic | execution-trace | periphery | first-principles | _seams>"
 docs:
   - "<path to specialization reference file you used, e.g. references/solidity.md>"
   - "<paths to any other relevant knowledge/reference files>"
@@ -144,6 +157,8 @@ updated: <date time>
 `id` MUST match the filename without the `.md` extension. The `severity:` field MUST match the subdirectory the file lives in (e.g. file at `.qa/issues/high/…` → `severity: high`).
 
 The `docs` field links to the reference files relevant to this issue — the specialization guide, knowledge files, or any other documentation that provides context. This lets downstream agents (POC-writer, assessor) read the right references without guessing.
+
+The `lens` field names the attacker lens that surfaced the bug (one of the nine, or `_seams` for a compound finding). It feeds the per-finding lens tag the orchestrator and the task-05 coverage ledger read. If a finding genuinely came from no single lens, use `first-principles`.
 
 Followed by markdown body:
 
@@ -187,6 +202,16 @@ Reasoning markers:
 ```
 
 Every file carrying a `@qa-review` annotation you placed this run MUST appear here with at least one marker.
+
+## Output: Lens coverage (in your returned summary)
+
+For each target, emit one **Lens coverage** line recording which lenses you ran. This proves the bug-class checklist was applied per target and feeds the task-05 coverage ledger:
+
+```
+Lens coverage: <target name> — applied [access-control, arithmetic-precision, economic, execution-trace, state-invariant] · skipped [periphery (no external deps on this flow), boundary (no collections/edges)] · seams [checked: access×economic → none]
+```
+
+Every numbered target in the group MUST get one coverage line. "applied" lists lenses you actually ran; "skipped" names each omitted lens **and the structural reason** it didn't apply (never "ran out of time"); "seams" records which seam pairs you checked and whether any compound finding resulted.
 
 ## Tickets
 
@@ -232,6 +257,7 @@ You MUST complete every item. The "shared" items run once for the group; the "pe
 - [ ] **Built per-target checklist** — listed Target 1, Target 2, Target 3 (or fewer) in the order they appeared in the group.
 - [ ] **Read knowledge files** — `.qa/knowledge/product/index.md`, `.qa/knowledge/architecture/index.md`, and anything else relevant under `.qa/knowledge/`. Read **once**, applied to every target.
 - [ ] **Read the auditor SOP** — read `references/auditor-sop.md` **once**; committed to applying the Feynman / Socratic / Inversion lenses and emitting their markers.
+- [ ] **Read the lens library** — read `references/lenses/*.md` **once**; ready to run the nine lenses + `_seams` as a checklist, with stack signals from the `{stack}.md` Lens overlay.
 - [ ] **Determined specialization** — picked the matching `references/<spec>.md` (or multiple if the group spans specializations) and read it **once**.
 - [ ] **Listed existing issues** — skimmed `.qa/issues/*/*.md` across all severity subdirs **once** so you don't duplicate an already-filed bug for any target in the group.
 
@@ -247,6 +273,7 @@ You MUST complete every item. The "shared" items run once for the group; the "pe
   - an issue file documenting the bug (if the hypothesis holds), **or**
   - a `@qa-review: reviewed` annotation explicitly stating *why* the hypothesis is false, with a citation (line numbers or test name) showing the guard or invariant that makes it safe.
 - [ ] **Applied the SOP lenses and emitted markers** for this target — Feynman / Socratic / Inversion reasoning on every risky path, with `[Feynman: …]` / `[Socratic: …]` / `[Inversion: …]` markers in your working text. Every file you reviewed for this target carries at least one marker.
+- [ ] **Ran the attacker-lens checklist** for this target — applied every lens whose `Tells` matched, ran `_seams` on the survivors, tagged each finding's frontmatter with `lens:`, and emitted the `Lens coverage:` line (applied / skipped-with-reason / seams).
 - [ ] **Added @qa-review annotations** for this target — on every file on the flow, naming **this** target and the dimensions checked. `todo` for any dimension left out. Replaced addressed todos with `reviewed` only when the target name matches.
 - [ ] **Created issue files** for this target — for each suspected bug, `.qa/issues/<severity>/bug-<unix-ms>-<slug>.md` with the YAML frontmatter above. Include the **Scope Impact** section when the buggy line is outside the user-specified scope.
 - [ ] **Checked for duplicates** — verified each new issue is not already in the existing issues list. Remember: a prior audit / pre-screen mention is *not* a duplicate of your filing — that is the assessor's call.

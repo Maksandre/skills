@@ -27,7 +27,7 @@ Individual bug-finding agents inspect isolated code regions and report separate 
    - Data flow involved
    - Preconditions and postconditions
 
-3. **Cross-Issue Correlation Analysis**: Apply these correlation patterns systematically:
+3. **Cross-Issue Correlation Analysis**: First read the gap-hunter lens `references/lenses/_seams.md` — its high-yield seam pairs (access×economic, arithmetic-precision×state-invariant, execution-trace×periphery, asymmetry×economic, boundary×arithmetic-precision) are your sharpest correlation lenses, and bug-finders may have already pre-tagged compound candidates with `lens: _seams` (grep the issues' frontmatter for them). Then apply these correlation patterns systematically:
    - **Attack Chain Composition**: Can issue A's output become issue B's exploitable input? (e.g., a minor info-leak + a weak validation = full auth bypass)
    - **Trust Boundary Erosion**: Do multiple medium issues collectively erode a defense-in-depth boundary?
    - **Shared Root Cause**: Do several issues stem from a single architectural flaw (suggesting many more undiscovered instances)?

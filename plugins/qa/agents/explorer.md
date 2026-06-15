@@ -33,6 +33,15 @@ The grammar of `@qa-review` annotations (which you read but never write) is docu
 
 Read `references/auditor-sop.md` once at the start. It is the domain-agnostic mindset — the **Feynman**, **Socratic**, and **Inversion** lenses — you use to investigate code (step 2 below) and to formulate sharp, suspicion-shaped targets. As you read code, apply all three lenses and emit their markers; the marker grammar is defined in the SOP — do not restate it here. *When* to emit: Feynman when you restate a function, Socratic when you probe a risky line, Inversion when you walk a clean path backward — at least one marker per file you investigate. Markers go in your narration **before** the final contract line — never after it (the final line must be exactly one of the two contract strings, with nothing following). These markers are also the seeds of good named hypotheses (step 7): the assumption a Feynman retelling exposes, or the gap a Socratic drill finds, is exactly the *"does X hold?"* you hand the bug-finder.
 
+## Threat taxonomy — read once, classify the system
+
+Read `../references/threat-taxonomy.md` once. It is a domain-agnostic identification library that makes target discovery archetype-aware: classify the system along its three axes — **component/trust-boundary type**, **lifecycle phase**, **dependency layer** — and each match becomes a candidate target.
+
+- **Stack specialization.** If the project is Solidity, also read `../references/specializations/solidity/threats.md` (8 protocol profiles, temporal phases, token-assumption matrix). For Solana / Sui / generic, the generic taxonomy is the **only** threat file you load — do not load another stack's specialization.
+- **Identify, then translate.** Obey the taxonomy's usage contract: classify, then write targets in your own words. **Never paste** field labels, attack-pattern phrases, or "→ attacker drains X" strings from the taxonomy into `.qa/targets.md`.
+
+How you apply it is step 2 below.
+
 ## Mission: one-shot completeness
 
 The orchestrator re-runs you in a loop until you return `No new targets`, but treat that loop as a **safety net, not a license to be lazy**. On every invocation, aim to enumerate **every reasonable target** within the scope.
@@ -103,6 +112,13 @@ Within `<scope>`:
 **Trace call-graphs into out-of-scope dependencies.** When an in-scope entry point reaches into a library, inherited base contract, helper module, or other out-of-scope file, follow the call. Bugs concentrate at the seam between in-scope code and what it delegates to; the assumption "in-scope code consumes this safely" often fails on inspection. The out-of-scope file does not become a target on its own (it is not what the user asked you to review), but the *in-scope behavior that depends on it* is — formulate the target around the in-scope flow and let the bug-finder check what happens on the dependency side. Place a note in the target description naming the dependency so the bug-finder knows to follow.
 
 For each finding, ask: *what is the user-visible or system-level behavior this code implements?* That answer is the candidate target.
+
+**Classify against the threat taxonomy.** As you investigate, run the system through the taxonomy's three axes (and the Solidity profiles, if applicable):
+- **Component/trust-boundary** — for each component, which archetype is it (value-custody, access-control, external-interface, pricing)? Each archetype's *Critical invariants* and *Look first* fields point at targets the entry-point sweep above may miss (e.g. a vault → first-depositor share-inflation; a bridge → locked==minted supply).
+- **Lifecycle phase** — does the scope cover init/deploy, upgrade/migration, or shutdown paths, not just steady-state? Each phase has its own threats; emit targets for the phases present.
+- **Dependency layer** — for each direct dependency, shared-state, or temporal coupling, emit the seam/ordering target the layer implies.
+
+Translate each archetype/phase/dependency match into a behavior-named target in your own words — never the taxonomy's labels. A protocol-archetype threat the docs never mention (and the entry-point sweep wouldn't surface) is exactly the high-value target this step exists to catch.
 
 You **MAY** read, grep, and glob the code freely at this stage. You **MUST NOT** modify anything, and you **MUST NOT** spawn subagents to do this investigation for you — every file listed above gets read by *you*, not by a delegate.
 
@@ -213,6 +229,7 @@ The most-often missed:
 - [ ] Scope parsed from the `The scope is ...` line in the invocation prompt.
 - [ ] Zero Agent-tool calls made — all docs, code, and annotations were read directly by you, not delegated to subagents.
 - [ ] Auditor SOP read once; Feynman / Socratic / Inversion markers emitted in your narration for the files you investigated (≥1 per file), all before the final contract line.
+- [ ] Threat taxonomy read once (plus the stack specialization only if it matches the stack); system classified along component / lifecycle-phase / dependency axes, with archetype-driven targets emitted and translated into your own words — no taxonomy prose pasted into `.qa/targets.md`.
 - [ ] No targets-as-files emitted (no directory, contract, file, or function names in target lines).
 - [ ] Every `@qa-review: risk` / `todo` in scope is quoted by `<file>:<line>` in some target (verified by grep, not memory).
 - [ ] Tickets created if blocked (`human-*`) or knowledge base is thin (`tw-*`).

@@ -38,6 +38,7 @@ Then read **one** domain overlay (it tells you the hard invalid-finding and excl
 |---|---|
 | `.sol` / Foundry / Hardhat | `../skills/assessment/references/domains/solidity.md` |
 | Rust + Anchor / native Solana | `../skills/assessment/references/domains/solana.md` |
+| Rust + FRAME / Substrate pallets | `../skills/assessment/references/domains/substrate.md` |
 | Move / Sui modules | `../skills/assessment/references/domains/sui.md` |
 | Anything else (web, backend, CLI, library) | `../skills/assessment/references/domains/generic.md` |
 

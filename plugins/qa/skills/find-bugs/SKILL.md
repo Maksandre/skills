@@ -1,6 +1,6 @@
 ---
 name: find-bugs
-description: "Use when the user wants to find bugs, do a security review, audit code, hunt vulnerabilities, or review a codebase for correctness issues. Reviews code deeply, proves bugs with PoC tests, and skeptically verifies them; supports Solidity, Solana, Sui, and generic codebases. Requires the qa onboarding skill to have run first."
+description: "Use when the user wants to find bugs, do a security review, audit code, hunt vulnerabilities, or review a codebase for correctness issues. Reviews code deeply, proves bugs with PoC tests, and skeptically verifies them; supports Solidity, Solana, Substrate, Sui, and generic codebases. Requires the qa onboarding skill to have run first."
 ---
 
 # General Rules

@@ -3,7 +3,7 @@
 Domain-agnostic mindset for the `explorer` and `bug-finder`. The specialization
 references (`solidity.md`, `solana.md`, …) tell you *what patterns* to hunt; this
 file tells you *how to think* so depth is real and observable. Stack-neutral —
-the same three lenses apply to Solidity, Solana, Sui, or a generic codebase.
+the same three lenses apply to Solidity, Solana, Substrate, Sui, or a generic codebase.
 
 **You MUST apply all three lenses to every risky path** — not your favorite one.
 Each lens emits a one-line **marker** (below) into your working text the instant

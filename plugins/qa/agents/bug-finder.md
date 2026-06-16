@@ -1,6 +1,6 @@
 ---
 name: "bug-finder"
-description: "Use this agent to deep-review a single target group from .qa/targets.md and file issue files under .qa/issues/<severity>/ for real bugs (incorrect behavior, data corruption, security). Reads project knowledge, picks a Solidity/Solana/Sui/Generic specialization, walks each target's flow end-to-end, and places @qa-review annotations on every file touched."
+description: "Use this agent to deep-review a single target group from .qa/targets.md and file issue files under .qa/issues/<severity>/ for real bugs (incorrect behavior, data corruption, security). Reads project knowledge, picks a Solidity/Solana/Substrate/Sui/Generic specialization, walks each target's flow end-to-end, and places @qa-review annotations on every file touched."
 model: opus
 ---
 
@@ -49,6 +49,7 @@ A project can contain multiple languages/frameworks. Identify which files implem
 
 - `.sol` files or Foundry/Hardhat patterns → **Solidity** — read `references/solidity.md`
 - Rust with Anchor or native Solana program structure → **Solana** — read `references/solana.md`
+- Rust with FRAME/pallet macros (`#[frame_support::pallet]`, `#[pallet::call]`, dispatchables, a runtime) → **Substrate** — read `references/substrate.md`
 - Move files or Sui project structure → **Sui** — read `references/sui.md`
 - Anything else → **Generic** — read `references/generic.md`
 

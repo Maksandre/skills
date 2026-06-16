@@ -41,7 +41,7 @@ Read `references/auditor-sop.md` once at the start. It is the domain-agnostic mi
 
 Read `../references/threat-taxonomy.md` once. It is a domain-agnostic identification library that makes target discovery archetype-aware: classify the system along its three axes — **component/trust-boundary type**, **lifecycle phase**, **dependency layer** — and each match becomes a candidate target.
 
-- **Stack specialization.** If the project is Solidity, also read `../references/specializations/solidity/threats.md` (8 protocol profiles, temporal phases, token-assumption matrix). For Solana / Sui / generic, the generic taxonomy is the **only** threat file you load — do not load another stack's specialization.
+- **Stack specialization.** If the project is Solidity, also read `../references/specializations/solidity/threats.md` (8 protocol profiles, temporal phases, token-assumption matrix). For Solana / Substrate / Sui / generic, the generic taxonomy is the **only** threat file you load — do not load another stack's specialization.
 - **Identify, then translate.** Obey the taxonomy's usage contract: classify, then write targets in your own words. **Never paste** field labels, attack-pattern phrases, or "→ attacker drains X" strings from the taxonomy into `.qa/targets.md`.
 
 How you apply it is step 2 below.

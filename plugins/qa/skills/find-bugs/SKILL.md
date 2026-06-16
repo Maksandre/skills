@@ -26,7 +26,7 @@ digraph qa_find_bugs {
     bug_finders    [shape=box     label="Spawn bug-finders for unchecked\ngroups (1–3 targets each) —\nPARALLEL sliding window, max 10,\nreplenish 1-for-1"];
     mark_done      [shape=box     label="As each returns:\nflip group's - [ ] -> - [x]\nin .qa/targets.md"];
     drained        [shape=diamond label="All bug-finders\nthis iteration done?"];
-    verify2        [shape=box     label="VERIFY (Step 2):\nno uncovered targets,\nreasoning markers counted,\n@qa-review annotations present"];
+    verify2        [shape=box     label="VERIFY (Step 2):\nno uncovered targets,\nvalidate-annotations.sh clean,\nreasoning markers counted"];
 
     correlator     [shape=box     label="Step 3: spawn explorer-complex\nonce (foreground) — same\nprompt-pointer pattern as other agents"];
     corr_result    [shape=diamond label="correlator final line?"];
@@ -123,6 +123,7 @@ These session variables are referenced throughout the workflow. Resolve them onc
   - the literal string `the whole project`.
 
   `{{SCOPE}}` is the *only* source of truth for what the user wants reviewed. Project-level scope documents are informational context — they do not override `{{SCOPE}}` and they are not a filter that suppresses bug reports.
+- **`{{VALIDATE_ANNOTATIONS_SCRIPT}}`** — the absolute path to this skill's `scripts/validate-annotations.sh`, resolved once in Step 1 (the skill scripts live at a fixed relative position regardless of install path; resolve to an absolute path so subagents whose cwd is the project root can run it). Passed into every `explorer` spawn and used by the orchestrator in the Step 2 VERIFY gate. Lifetime: whole run.
 - **`{{SEVERITIES}}`** — set in Step 4 via `AskUserQuestion`. Comma-separated list of severities to process (`critical,high`, `critical,high,medium`, or `critical,high,medium,low`). `critical` is always included alongside `high`. Lifetime: Step 4 onward.
 - **`{{L1_LAYER}}`**, **`{{L2_LAYER}}`**, **`{{L2_FALLBACK_LAYER}}`** — set in the Step 4 pre-loop. Each is a one-paragraph description of the framework, test directory, and run command, decided once from `.qa/knowledge/testing/` and `.qa/knowledge/toolchain/`. `{{L1_LAYER}}` is the unit/isolation layer (proof of existence); `{{L2_LAYER}}` is the most production-faithful environment for proving impact — either a live-runtime external driver or, when the project documents none, the in-process integration layer; `{{L2_FALLBACK_LAYER}}` is the in-process integration fallback for L2 (or the literal `none — L2 has no lower-fidelity fallback on this project`), usable only when a bug cannot be reproduced at `{{L2_LAYER}}`. Lifetime: Step 4 and Step 5.
 - **`{{INFRA_STATUS}}`** — set in the Step 4 pre-loop. Either `"live runtime RUNNING via .qa/scripts/run.sh — endpoint: <url>; healthcheck OK"` or `"no live runtime — L2 runs in-process on this project"`. Lifetime: Step 4 and Step 5.
@@ -172,7 +173,10 @@ Use this prompt template:
 
 ```
 The scope is {{SCOPE}}
+Annotation-coverage script: {{VALIDATE_ANNOTATIONS_SCRIPT}}
 ```
+
+`{{VALIDATE_ANNOTATIONS_SCRIPT}}` is the absolute path to this skill's `scripts/validate-annotations.sh` (resolve it once — see Invoke variables). The explorer is contractually required to run it and, **before it may return `No new targets`**, stamp a terminal `@qa-review-file:` line on every source file in scope — but only once that file is genuinely done (no reviewable logic, or all its targets already reviewed by bug-finders). It must **not** stamp a file in the same pass it created that file's target; such files stay unannotated and are certified on a later loop iteration.
 
 The explorer's final line of output is contractually one of:
 - `No new targets` — **LOOP EXIT**. End the workflow here and proceed to Step 6 (Verify and Report). Do not run bug-finders, correlation, POC writing, investigation, or any later step, because there is nothing new to process.
@@ -207,6 +211,7 @@ Your target group is:
 **VERIFY** (after the loop exits):
 
 - [ ] There are no uncovered targets under the scope (every `- [ ] Group: …` line in `.qa/targets.md` is now `- [x]`).
+- [ ] **Annotation-coverage gate clean.** This runs only after the loop exits on `No new targets` (the explorer's terminal pass). Run `scripts/validate-annotations.sh {{SCOPE}}` from the project root. It **MUST** report zero unannotated files (exit 0) — every source file in scope carries a terminal `@qa-review-file:` line placed by the explorer once that file was genuinely done. If it lists any file, the explorer exited early in violation of its contract: re-spawn the explorer (same prompt) so it certifies the remaining files (or discovers they still need targets — in which case the loop continues), then re-run the gate. Do **not** proceed to Step 3 while the gate is dirty.
 - [ ] **Reasoning markers counted.** Read each `bug-finder`'s **Reasoning-markers recap** (and the `explorer`'s in-narration markers), grep for `[Feynman:`, `[Socratic:`, and `[Inversion:`, and report the total marker count to the user. For each reviewed file (a file an agent annotated with `@qa-review`, or any recap line) that carries **zero** markers — and for any bug-finder that returned no recap — record a **workflow warning** naming the file and the agent: a zero-marker reviewed file is a shallow pass. This warning is surfaced in the Step 6 report; it does **not** STOP the run. (Full duty in `../../references/orchestrator-contract.md` → "Reasoning markers".)
 
 ## Step 3: Complex Bug Correlation

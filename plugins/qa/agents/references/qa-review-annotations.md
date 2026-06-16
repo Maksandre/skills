@@ -4,6 +4,13 @@
 
 This reference is the single source of truth for the annotation grammar. The explorer reads annotations to find gaps; the bug-finder writes them; the assessor updates them when an issue's status changes.
 
+There are **two levels** of annotation, written by two different agents:
+
+- **File-level `@qa-review-file:`** — one per source file, at the top of the file. Written **only by the explorer**. It records that the whole file has been *accounted for*: either it feeds a functional target, or it carries no logic worth reviewing. See "The file-level annotation" below.
+- **Function/block-level `@qa-review:`** — the four forms (`reviewed`/`todo`/`risk`/`issue`) below. Written **only by the bug-finder**, placed above the specific function/method/block they describe.
+
+The two never substitute for each other: a file's `@qa-review-file:` line is the explorer's terminal *"this whole file is accounted for"* certificate; the bug-finder's `@qa-review: reviewed` lines say *which dimensions of a specific target were actually checked*.
+
 ## The four annotation forms
 
 Use the language's native comment syntax. Replace `//` with the appropriate comment marker (`#`, `--`, `;`, etc.).
@@ -23,6 +30,42 @@ Use the language's native comment syntax. Replace `//` with the appropriate comm
 - **`todo`** — bug-finder explicitly leaves a dimension uncovered (out of scope for time, context, or complexity). The dimension **MUST** be named precisely, e.g. *"cross-contract invariants with VaultManager not verified"*, *"reentrancy path untested"*. Future explorers re-target these.
 - **`risk`** — purely hypothetical concern (future code change, swapped dependency, unspecified deployment). If a concrete call chain exists in **current** code — even via a careless privileged actor (`treasury=0`, `receiver=0`, wrong callback target) — it is an `issue`, not a `risk`. Invalid hedges: out-of-scope, prior-audit-mentioned, upstream-does-it, owner/admin/governance-only, "documented as intentional", "not exploitable today".
 - **`issue`** — points at the issue file produced for a suspected bug. The assessor updates this annotation as the issue's status evolves (suspected → reproduced → confirmed/known/challenged/out-of-scope).
+
+## The file-level annotation: `@qa-review-file:` (explorer-owned)
+
+The four forms above are **function/block-level** and are the bug-finder's. There is exactly **one** file/module-level annotation, written **only by the explorer**. It has no sub-keyword — just the prefix and a free-text comment:
+
+```
+// @qa-review-file: <comment — why this file needs no review, or the risks/attacks that were checked>
+```
+
+It is a **terminal** marker: it certifies the explorer is *done with this file* — nothing left to target on it. The comment is one of two things:
+
+- **For a file that carries no reviewable logic** (barrel, types-only, thin facade, generated, test, test-support, trivial delegation): a brief reason *why no review is needed*, e.g. `barrel: re-exports target-registry-query helpers only, no logic` or `test-support: imported only by *.test.ts`.
+- **For a file that was reviewed**: a short list of the risks/attack classes that were actually checked (synthesised from the bug-finders' function-level `@qa-review:` lines already in the file), e.g. `checked: secret-ref resolution, active-gating skip, account-override parity — no unresolved-ref leak`.
+
+Its purpose is to make "this file was never looked at" impossible: at the end of a run every source file in scope carries one `@qa-review-file:` line, and `skills/find-bugs/scripts/validate-annotations.sh` reports — and fails on — every file that does not.
+
+### Placement
+
+A single `@qa-review-file:` line at the **top of the file** — the first comment block, before code. One per file. Use the language's native comment syntax.
+
+### Timing — this is a *post-hoc* certificate, never a pre-emptive label
+
+`@qa-review-file:` is stamped **only once the work behind it is actually done**:
+
+- **Stamp it only when the explorer concludes nothing more is left for this file** — i.e. the file has no reviewable logic, OR every target the file participates in has already been reviewed by bug-finders (their function-level `@qa-review:` lines are present and any `todo`s on them are resolved). In the find-bugs loop this is the *terminal* explorer pass — the one that returns `No new targets`.
+- **Never stamp it pre-emptively.** Inventing a target for a file and immediately marking that file `@qa-review-file:` in the same pass is an **ERROR** — the bug-finder has not reviewed the target yet, so the certificate would be a lie. A file you just created a target for stays **unannotated** until a later pass confirms its targets are done.
+
+### Rules for `@qa-review-file:`
+
+- **Only the explorer writes it.** Bug-finders write the four function-level forms and **MUST NOT** add, move, edit, or delete a `@qa-review-file:` line. A bug-finder that reaches a file with no `@qa-review-file:` line treats it as an explorer-not-yet-done signal, not something it fixes.
+- **"No review needed" must be defensible.** A file with real branching, state mutation, validation, credential/secret handling, arithmetic, or any exported function that *does work* does **not** get a "why no review needed" comment — it must actually be reviewed (targeted → bug-finder → then stamped with the risks/attacks checked). Mislabelling a live file as needing no review silently buries it — exactly the failure this annotation exists to prevent.
+- **Exactly one line per source file in scope, by run's end.** `validate-annotations.sh <scope>` lists every file still missing it; the explorer's terminal pass is not finished until that list is empty.
+
+### How the explorer mines `@qa-review-file:` on later runs
+
+- A file already carrying a `@qa-review-file:` line is *done* — do not re-stamp it, unless the code under it changed materially since (then re-verify and rewrite the comment).
 
 ## Rules bug-finders MUST follow
 
@@ -70,6 +113,8 @@ The grammar of stale annotations is identical to the non-stale form, with `@qa-r
 // @qa-review-stale: risk     — <target name> — <prior concern>
 // @qa-review-stale: issue    — <issue filename> — <prior pointer>
 ```
+
+The file-level form has the same stale variant, `@qa-review-stale-file:` (e.g. `// @qa-review-stale-file: checked: …`). `validate-annotations.sh` still counts a stale file-level line as "annotated" so a migrated file does not re-trip the gate, but the explorer must re-verify it: when the explorer encounters a `@qa-review-stale-file:` line it re-checks the file against current code and rewrites it back to a clean `@qa-review-file:` (dropping the `-stale`), re-opening targets first if logic changed under it.
 
 ### How the explorer handles stale annotations
 

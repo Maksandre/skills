@@ -183,6 +183,8 @@ Followed by markdown body:
 
 The full annotation grammar — the four forms (`reviewed`, `todo`, `risk`, `issue`), the placement rules, and the MUST/MUST-NOT rules — is in **`references/qa-review-annotations.md`**. Read it before you place any annotation. It is the single source of truth shared by the explorer, bug-finder, and assessor agents.
 
+**You write only the four function/block-level forms.** The file-level `@qa-review-file:` annotation (the terminal top-of-file line the explorer stamps once a file is fully done) is the **explorer's** exclusively — you **MUST NOT** add, edit, move, or delete it. A file with no `@qa-review-file:` line just means the explorer has not certified it yet (expected — that happens after you review its targets): annotate it at the function level as usual and move on. Do not stamp the file-level line yourself.
+
 The most-violated rules to keep top of mind:
 - **Always name the target.** Without `<target name>`, the annotation is useless for coverage.
 - **Name the dimensions you checked.** Omitting a dimension means you did not check it.

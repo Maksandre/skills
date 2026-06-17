@@ -71,6 +71,12 @@
       "skillPath": "skills/skill-stocktake/SKILL.md",
       "computedHash": "a6d96dbf5d359757c73dcd75bdd655136c57bb6a1d1a69a1f327489774512e0b"
     },
+    "stop-slop": {
+      "source": "hardikpandya/stop-slop",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "617bf97d33162a6bd0da4f40a97aac589de58e5a6c9cf011ed6108992210e7cb"
+    },
     "subagent-driven-development": {
       "source": "obra/superpowers",
       "sourceType": "github",

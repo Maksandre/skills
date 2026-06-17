@@ -66,7 +66,7 @@ Produce a single markdown file with clearly delimited sections, one per form fie
 
 ## PoC must be copy-pasteable (CRITICAL)
 
-The judge has ONLY the public contest repo. They do not have your local working copy, your `.qa/` directory, your custom test crates, or any helper files you wrote during the audit. If they cannot reproduce the bug by following the report verbatim, the finding is invalid.
+The judge has ONLY the public contest repo. They do not have your local working copy, your custom test crates, or any local-only helper files you wrote during the audit. If they cannot reproduce the bug by following the report verbatim, the finding is invalid.
 
 **Mandatory PoC checklist** — apply every time, do not ask the user to remind you:
 

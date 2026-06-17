@@ -23,15 +23,15 @@ digraph qa_find_bugs {
 
     explorer       [shape=box     label="Step 2 (LOOP): spawn explorer\n(opus, foreground) with {{SCOPE}}"];
     expl_result    [shape=diamond label="explorer final line?"];
-    bug_finders    [shape=box     label="Spawn bug-finders for unchecked\ngroups (1 per group, any size) —\nPARALLEL sliding window, max 10,\nreplenish 1-for-1"];
-    mark_done      [shape=box     label="As each returns:\nflip group's - [ ] -> - [x]\nin .qa/targets.md"];
+    bug_finders    [shape=box     label="Spawn bug-finders for unchecked\ngroups (1 per group, any size) —\nPARALLEL foreground batch, max 10,\nWAIT for whole batch"];
+    mark_done      [shape=box     label="When batch returns:\nflip each group's - [ ] -> - [x]\nin .qa/targets.md"];
     drained        [shape=diamond label="All bug-finders\nthis iteration done?"];
     verify2        [shape=box     label="VERIFY (Step 2):\nno uncovered targets,\nvalidate-annotations.sh clean,\nreasoning markers counted"];
 
     correlator     [shape=box     label="Step 3: spawn explorer-complex\nonce (foreground) — same\nprompt-pointer pattern as other agents"];
     corr_result    [shape=diamond label="correlator final line?"];
-    corr_finders   [shape=box     label="Spawn bug-finders for new\ncomplex groups in .qa/targets.md —\nPARALLEL sliding window, max 10,\nreplenish 1-for-1"];
-    corr_mark      [shape=box     label="As each returns:\nflip group's - [ ] -> - [x]\nin .qa/targets.md"];
+    corr_finders   [shape=box     label="Spawn bug-finders for new\ncomplex groups in .qa/targets.md —\nPARALLEL foreground batch, max 10,\nWAIT for whole batch"];
+    corr_mark      [shape=box     label="When batch returns:\nflip each group's - [ ] -> - [x]\nin .qa/targets.md"];
     corr_drained   [shape=diamond label="All bug-finders\nfor complex groups done?"];
     verify3        [shape=box     label="VERIFY (Step 3):\nall newly appended complex groups\nare - [x] in .qa/targets.md"];
 
@@ -43,12 +43,12 @@ digraph qa_find_bugs {
 
     poc_query      [shape=box     label="Step 4 (LOOP): run\nquery-issues.sh suspected {{SEVERITIES}}"];
     poc_empty      [shape=diamond label="output empty?"];
-    poc_writers    [shape=box     label="Spawn poc-writers: SHARED lane\nrolling window of 3 (replenish 1-for-1);\nruntime-EXCLUSIVE issues run alone,\nafter the shared window drains"];
+    poc_writers    [shape=box     label="Spawn poc-writers: SHARED lane\nforeground batch of 3 (WAIT per batch);\nruntime-EXCLUSIVE issues run alone,\nafter the shared batches drain"];
     verify4        [shape=box     label="VERIFY (Step 4):\nno suspected; reproduced have\ngreen POC in project tests"];
 
     inv_query      [shape=box     label="Step 5 (LOOP): run\nquery-issues.sh reproduced {{SEVERITIES}}"];
     inv_empty      [shape=diamond label="output empty?"];
-    assessors      [shape=box     label="Per issue (≤3 in flight): spawn skeptic+advocate\nin parallel; when both reports exist, spawn assessor\n(arbiter) with both report paths. Mapping + infra status."];
+    assessors      [shape=box     label="Per batch (≤3 issues): spawn all skeptic+advocate\npairs in parallel (foreground), WAIT; then spawn their\nassessors (arbiter) in parallel, WAIT. Mapping + infra status."];
     verify5        [shape=box     label="VERIFY (Step 5):\nno reproduced; all\nknown/confirmed/challenged/out-of-scope"];
     stop_infra     [shape=box     label="Post-Step-5: stop.sh\n(skip if no infra was started)"];
 
@@ -67,14 +67,14 @@ digraph qa_find_bugs {
     expl_result -> verify2 [label="No new targets\n(LOOP EXIT)"];
     expl_result -> bug_finders [label="New target groups: <G> (<T> targets)"];
     bug_finders -> mark_done -> drained;
-    drained -> bug_finders [label="no — replenish window"];
+    drained -> bug_finders [label="no — spawn next batch"];
     drained -> explorer [label="yes — re-run explorer"];
 
     verify2 -> correlator -> corr_result;
     corr_result -> verify3 [label="No compound bugs found"];
     corr_result -> corr_finders [label="New complex target groups: <G>"];
     corr_finders -> corr_mark -> corr_drained;
-    corr_drained -> corr_finders [label="no — replenish window"];
+    corr_drained -> corr_finders [label="no — spawn next batch"];
     corr_drained -> verify3 [label="yes"];
 
     verify3 -> ask_sev -> decide_layers -> start_infra -> infra_ok;
@@ -182,13 +182,14 @@ The explorer's final line of output is contractually one of:
 - `No new targets` — **LOOP EXIT**. End the workflow here and proceed to Step 6 (Verify and Report). Do not run bug-finders, correlation, POC writing, investigation, or any later step, because there is nothing new to process.
 - `New target groups: <G> (<T> targets)` — `<G>` new groups (each containing one or more individual targets, total `<T>`) were appended to `.qa/targets.md`. Print this line to the user, then continue to sub-step 2.
 
-2. Spawn bug-finder agents for **unchecked target groups** in `.qa/targets.md` using a **PARALLEL** sliding window. **The unit of work is a group, not an individual target.** A group is a top-level checkbox line of the form `- [ ] Group: <name> — …` followed by one or more indented numbered items. Skip groups whose checkbox is already `- [x]` — those were completed in a prior iteration.
+2. Spawn bug-finder agents for **unchecked target groups** in `.qa/targets.md` using a **PARALLEL** foreground batch. **The unit of work is a group, not an individual target.** A group is a top-level checkbox line of the form `- [ ] Group: <name> — …` followed by one or more indented numbered items. Skip groups whose checkbox is already `- [x]` — those were completed in a prior iteration.
 
    **Concurrency contract** (you **MUST** uphold every rule below):
    - **INVARIANT** — `concurrent_agents ≤ 10` at every moment.
-   - **ON initial dispatch** — in a single message, spawn `min(10, unchecked_groups)` bug-finders with `run_in_background: true`.
-   - **ON agent return** — flip its group's `- [ ]` → `- [x]` (see step 3), then immediately spawn exactly one bug-finder for the next unchecked group, if any. Do **not** wait for the rest of the batch to drain.
-   - **ON rate-limit error from a spawn** — stop spawning new agents, let in-flight ones finish, report the limit hit, and **STOP**.
+   - **All bug-finders run in the FOREGROUND** — never pass `run_in_background: true`.
+   - **ON each batch** — in a single message, spawn `min(10, remaining_unchecked_groups)` bug-finders (one per unchecked group), then **WAIT** for the entire batch to return before doing anything else.
+   - **ON the batch returning** — flip each returned agent's group `- [ ]` → `- [x]` (see step 3). If unchecked groups remain, spawn the next batch of `min(10, remaining_unchecked_groups)`. Repeat until no unchecked groups remain.
+   - **ON rate-limit error from a spawn** — stop spawning new agents, let the current batch finish, report the limit hit, and **STOP**.
 
    For each group, spawn the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) and extract the **full block** from `.qa/targets.md`: the `- [ ] Group: …` line plus all of its indented numbered items, preserving their original indentation. Use this prompt template for each agent:
 
@@ -200,9 +201,9 @@ Your target group is:
 
    `{{GROUP_BLOCK_FROM_TARGETS.MD}}` is the verbatim group block — the `- [ ]` line and its indented numbered items.
 
-3. As each bug-finder finishes, you **MUST**, in this order:
-   a. Immediately mark its group as done in `.qa/targets.md` by flipping the group's checkbox from `- [ ]` to `- [x]` on the matching `Group: <name>` line. Match the line by its exact group label text (the part after `- [ ] `, e.g. `Group: collateral lifecycle — …`). Do **not** edit the indented numbered items underneath — only the group's checkbox flips. If the group line cannot be found, create `.qa/tickets/human-<timestamp>.md` noting the mismatch and continue.
-   b. If unchecked groups remain, spawn exactly one new bug-finder for the next unchecked group to keep the window full (up to 10 concurrent).
+3. Once a batch returns, you **MUST**, for **each** bug-finder in that batch:
+   a. Mark its group as done in `.qa/targets.md` by flipping the group's checkbox from `- [ ]` to `- [x]` on the matching `Group: <name>` line. Match the line by its exact group label text (the part after `- [ ] `, e.g. `Group: collateral lifecycle — …`). Do **not** edit the indented numbered items underneath — only the group's checkbox flips. If the group line cannot be found, create `.qa/tickets/human-<timestamp>.md` noting the mismatch and continue.
+   b. After the whole batch is marked, if unchecked groups remain, spawn the next batch (sub-step 2) and **WAIT** for it. Repeat until no unchecked groups remain.
 
 4. Once every bug-finder spawned in this iteration has returned (and every corresponding group line in `.qa/targets.md` is `- [x]`), return to step 1 and spawn the explorer again to re-discover more targets.
 
@@ -232,7 +233,7 @@ The agent's final line is contractually one of:
 - `No compound bugs found` — skip sub-steps 2–3; proceed to the VERIFY gate.
 - `New complex target groups: <G>` — `<G>` new unchecked groups were appended to `.qa/targets.md`. Print this line to the user, then continue to sub-step 2.
 
-2. If new complex groups were appended, dispatch the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) for those new unchecked groups in `.qa/targets.md` using the **same PARALLEL sliding-window pattern as Step 2 sub-step 2** (initial dispatch of `min(10, new_unchecked_complex_groups)` with `run_in_background: true`; **INVARIANT** `concurrent_agents ≤ 10`; replenish 1-for-1 as each returns; stop on rate-limit and **STOP**). The unit of work is a group block. Extract the full block (the `- [ ] Group: …` line plus its indented numbered items, preserving indentation) and use the same bug-finder prompt template as Step 2:
+2. If new complex groups were appended, dispatch the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) for those new unchecked groups in `.qa/targets.md` using the **same PARALLEL foreground-batch pattern as Step 2 sub-step 2** (batches of `min(10, remaining_unchecked_complex_groups)`, all foreground — never `run_in_background`; **WAIT** for each batch before the next; **INVARIANT** `concurrent_agents ≤ 10`; stop on rate-limit and **STOP**). The unit of work is a group block. Extract the full block (the `- [ ] Group: …` line plus its indented numbered items, preserving indentation) and use the same bug-finder prompt template as Step 2:
 
 ```
 Your target group is:
@@ -242,9 +243,9 @@ Your target group is:
 
    Identify "new" complex groups as the unchecked `- [ ] Group: …` lines that exist in `.qa/targets.md` *after* `explorer-complex` returned but were not there before (in practice: every `- [ ]` group line that is still unchecked at this point — Step 2's bug-finders flipped all prior groups to `- [x]` before this step began).
 
-3. As each bug-finder finishes, you **MUST**, in this order:
-   a. Immediately flip its group's checkbox from `- [ ]` to `- [x]` in `.qa/targets.md`, matching the line by its exact group label text (the part after `- [ ] `). Do not edit the indented numbered items underneath. If the group line cannot be found, create `.qa/tickets/human-<timestamp>.md` noting the mismatch and continue.
-   b. If unchecked complex groups remain, spawn exactly one new bug-finder for the next unchecked complex group to keep the window full (up to 10 concurrent).
+3. Once a batch returns, you **MUST**, for **each** bug-finder in that batch:
+   a. Flip its group's checkbox from `- [ ]` to `- [x]` in `.qa/targets.md`, matching the line by its exact group label text (the part after `- [ ] `). Do not edit the indented numbered items underneath. If the group line cannot be found, create `.qa/tickets/human-<timestamp>.md` noting the mismatch and continue.
+   b. After the whole batch is marked, if unchecked complex groups remain, spawn the next batch (sub-step 2) and **WAIT** for it. Repeat until no unchecked complex groups remain.
 
 4. Wait for every bug-finder spawned in this step to return before proceeding. Do **not** re-spawn `explorer-complex` — Step 3 runs it exactly once per qa-find-bugs invocation.
 
@@ -312,18 +313,19 @@ Two rules:
 
 ### Iteration
 
-Process suspected issues with **two lanes** and a single concurrency budget of **3**:
+Process suspected issues with **two lanes**, all poc-writers running in the **foreground** (never `run_in_background`), with a concurrency budget of **3**:
 
-- **Shared lane** — parallel-safe issues, run as a rolling window of up to 3.
-- **Exclusive lane** — runtime-exclusive issues, run strictly **one at a time and alone** (no other poc-writer of either lane in flight).
+- **Shared lane** — parallel-safe issues, run as foreground batches of up to 3.
+- **Exclusive lane** — runtime-exclusive issues, run strictly **one at a time and alone** (no other poc-writer of either lane in flight), after the shared lane has fully drained.
 
 **Concurrency contract** (you **MUST** uphold every rule):
 
 - **INVARIANT** — at most 3 poc-writers concurrent; a runtime-exclusive poc-writer runs **alone** (it is the only poc-writer in flight while it runs).
-- **ON each entry and each agent return** — run `scripts/query-issues.sh suspected {{SEVERITIES}}` (the set changes as agents move/relabel files), then classify each path (Pre-loop D):
-  - While **shared** issues remain unspawned, the window has a free slot (`< 3` in flight), and **no exclusive agent is in flight** → spawn one shared poc-writer (`Execution mode: shared`) with `run_in_background: true`.
-  - Else, if **no shared** issues remain unspawned, the window is **empty** (0 in flight), and **exclusive** issues remain → spawn exactly **one** exclusive poc-writer (`Execution mode: exclusive`) and spawn nothing else until it returns.
-- **ON rate-limit error from a spawn** — stop spawning new agents, let in-flight ones finish, report the limit hit, and **STOP**.
+- **All poc-writers run in the FOREGROUND** — never pass `run_in_background: true`.
+- **ON each entry and each batch return** — run `scripts/query-issues.sh suspected {{SEVERITIES}}` (the set changes as agents move/relabel files), then classify each path (Pre-loop D):
+  - If **shared** issues remain unspawned → in a single message spawn a batch of `min(3, shared_remaining)` shared poc-writers (`Execution mode: shared`), then **WAIT** for the whole batch to return before re-querying.
+  - Else, if **no shared** issues remain unspawned and **exclusive** issues remain → spawn exactly **one** exclusive poc-writer (`Execution mode: exclusive`) in the foreground, **WAIT** for it to return, then re-query. Do not spawn anything alongside it.
+- **ON rate-limit error from a spawn** — stop spawning new agents, let the current batch finish, report the limit hit, and **STOP**.
 
 Use this prompt template for each agent (fill `Execution mode` with the lane that dispatched it):
 
@@ -362,24 +364,25 @@ The poc-writer may move the issue file between severity subdirs (e.g. to `invali
 
 **LOOP** — skeptically assess each reproduced bug through an adversarial debate. Repeat the iteration below until the exit condition is met.
 
-Each reproduced bug is assessed by a **three-agent debate that you, the orchestrator, drive** — because spawning subagents requires the spawn tool, and **a subagent cannot spawn subagents**, so the agents themselves cannot run the debate. Per issue:
+Each reproduced bug is assessed by a **three-agent debate that you, the orchestrator, drive** — because spawning subagents requires the spawn tool, and **a subagent cannot spawn subagents**, so the agents themselves cannot run the debate. All three agents run in the **foreground** (never `run_in_background`). Per issue:
 
 1. spawn `assessment-skeptic` (argues the bug is wrong / overrated) **and** `assessment-advocate` (argues it is real / underrated) **in parallel** — both independently re-run the PoC and write an evidence-tagged report to `.qa/tmp/assessment/`;
 2. when **both** reports exist, spawn the `assessor` (the arbiter) with **both report paths** — it weighs the evidence, spot-checks the decisive contested claims, and writes the verdict into the issue file. The assessor does **not** spawn anything.
 
 ### Iteration
 
-Maintain a per-issue state machine and a concurrency budget of **3 issues in flight** (each issue is at the **debate** stage — its 2 adversaries running — or the **arbiter** stage — its 1 assessor running). The hard ceiling is therefore ≤ 6 adversaries + ≤ 3 assessors; in practice keep `concurrent_agents` modest and never exceed 3 issues.
+Process reproduced issues in **foreground batches of up to 3 issues**. Within a batch, every issue runs both debate stages together: first all the adversary pairs in parallel, then all the arbiters in parallel. All agents run in the **foreground** (never `run_in_background`). The hard ceiling per batch is therefore ≤ 6 adversaries (the debate phase) then ≤ 3 assessors (the arbiter phase); never exceed 3 issues per batch.
 
-1. You **MUST** run `scripts/query-issues.sh reproduced {{SEVERITIES}}` from the project root (reusing `{{SEVERITIES}}` from Step 4). Each line of stdout is a `status: reproduced` issue path. If the output is empty AND no debate or arbiter is in-flight → **LOOP EXIT**.
+1. You **MUST** run `scripts/query-issues.sh reproduced {{SEVERITIES}}` from the project root (reusing `{{SEVERITIES}}` from Step 4). Each line of stdout is a `status: reproduced` issue path. If the output is empty → **LOOP EXIT**.
 2. **Concurrency contract** (uphold every rule):
-   - **INVARIANT** — at most 3 issues in flight at any moment.
-   - **ON a free issue slot** (fewer than 3 issues in flight) and an unstarted reproduced issue exists → start its **debate**: in a single message spawn the `assessment-skeptic` and `assessment-advocate` plugin agents (`subagent_type` exactly those; **never** a generic type like `Explore` — it silently runs a weaker model and guts the debate), both `run_in_background: true`, using the **adversary prompt** below. Derive the report paths from the issue stem (the filename without `.md`):
+   - **INVARIANT** — at most 3 issues per batch; the debate phase runs all of a batch's adversaries in the foreground, the arbiter phase runs all of a batch's assessors in the foreground.
+   - **All agents run in the FOREGROUND** — never pass `run_in_background: true`.
+   - **Debate phase** — take up to 3 reproduced issues as a batch. In a single message spawn the `assessment-skeptic` and `assessment-advocate` plugin agents (`subagent_type` exactly those; **never** a generic type like `Explore` — it silently runs a weaker model and guts the debate) for **every issue in the batch** — up to 6 agents in the one message — using the **adversary prompt** below, then **WAIT** for all of them. Derive each issue's report paths from its stem (the filename without `.md`):
      - skeptic → `.qa/tmp/assessment/<issue-stem>.skeptic.md`
      - advocate → `.qa/tmp/assessment/<issue-stem>.advocate.md`
-   - **ON both adversaries of an issue returning** — confirm both report files exist, then spawn the `assessor` plugin agent (`subagent_type: "assessor"`, `run_in_background: true`) for that issue using the **arbiter prompt** below, passing both report paths. If one adversary died without writing its report, re-spawn that one once; if it fails again, spawn the assessor anyway and tell it the other report is missing. That issue stays in flight (now at the arbiter stage) — it does **not** free its slot until the assessor returns.
-   - **ON an assessor returning** — that issue is done; its slot frees. Re-run the query (sub-step 1) and fill the slot.
-   - **ON rate-limit error from a spawn** — stop spawning new agents, let in-flight ones finish, report the limit hit, and **STOP**.
+   - **Arbiter phase** — once the debate phase returns, for each issue confirm both report files exist, then in a single message spawn the `assessor` plugin agent (`subagent_type: "assessor"`) for **every issue in the batch** using the **arbiter prompt** below, passing both report paths, and **WAIT** for all of them. If one adversary died without writing its report, re-spawn that one once; if it fails again, spawn the assessor anyway and tell it the other report is missing.
+   - **ON the batch completing** (all assessors returned) — re-run the query (sub-step 1) and process the next batch.
+   - **ON rate-limit error from a spawn** — stop spawning new agents, let the current phase finish, report the limit hit, and **STOP**.
 
 **Adversary prompt** (skeptic and advocate — identical except the report path):
 
@@ -426,7 +429,7 @@ For test isolation (other issues' debates may share this runtime): derive every 
 
 Where `{{ROLE_REPORT_PATH}}` is the skeptic/advocate path above and `{{ISSUE_STEM}}` is the issue filename without `.md`.
 
-**LOOP EXIT:** `scripts/query-issues.sh reproduced {{SEVERITIES}}` returns empty output AND no debate or arbiter is in-flight.
+**LOOP EXIT:** `scripts/query-issues.sh reproduced {{SEVERITIES}}` returns empty output (checked between batches, when nothing is in flight).
 
 **VERIFY** (after the loop exits):
 

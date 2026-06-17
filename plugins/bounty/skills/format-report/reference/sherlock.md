@@ -55,7 +55,7 @@ Single paragraph describing what the affected party loses and what the attacker 
 
 ### 8. PoC
 
-The PoC must be a self-contained reproduction recipe. The judge has ONLY the public contest repo — no access to your local working copy, your `.qa/` directory, or any helper files you wrote during the audit. If they cannot reproduce the bug by following the report verbatim, the finding is invalid.
+The PoC must be a self-contained reproduction recipe. The judge has ONLY the public contest repo — no access to your local working copy or any local-only helper files you wrote during the audit. If they cannot reproduce the bug by following the report verbatim, the finding is invalid.
 
 Required shape:
 

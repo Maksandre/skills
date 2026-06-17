@@ -40,7 +40,7 @@ Individual bug-finding agents inspect isolated code regions and report separate 
 
 4. **Severity Escalation Requirement (MANDATORY)**: A compound issue is only worth recording if its severity is strictly HIGHER than the maximum severity of its constituent issues. If a combination doesn't escalate severity, discard it. This is a hard requirement — do not lower the bar.
 
-5. **Construct Complex Target Groups**: For each validated compound issue, build a target *group* in **exactly** the format the orchestrator's bug-finder dispatch expects (one `- [ ] Group:` line plus 1–3 indented numbered items). Pack the rich analysis (compound severity, constituent issue refs, attack scenario, preconditions, affected surface, investigation target, confidence) into the group description and the numbered items — do **not** invent free-form headers, fields, or sub-sections inside the group, because the dispatcher only parses the group/numbered-item shape.
+5. **Construct Complex Target Groups**: For each validated compound issue, build a target *group* in **exactly** the format the orchestrator's bug-finder dispatch expects (one `- [ ] Group:` line plus one or more indented numbered items). Pack the rich analysis (compound severity, constituent issue refs, attack scenario, preconditions, affected surface, investigation target, confidence) into the group description and the numbered items — do **not** invent free-form headers, fields, or sub-sections inside the group, because the dispatcher only parses the group/numbered-item shape.
 
    Use this exact shape:
 
@@ -48,10 +48,10 @@ Individual bug-finding agents inspect isolated code regions and report separate 
    - [ ] Group: <compound-bug-name> — compound severity: <high|medium|low>; <one-line description of the compound vulnerability and confidence>
        1. <file:lines or constituent issue path> — <what to investigate; preconditions; attack/failure scenario fragment>
        2. <file:lines or constituent issue path> — <what to investigate>
-       3. <file:lines or constituent issue path> — <what to investigate>
+       … (one numbered item per constituent target; keep the group cohesive)
    ```
 
-   1–3 numbered items per group. Each numbered item names a concrete investigation target (a file/function/flow) and what the bug-finder should check there to confirm the compound risk.
+   One or more numbered items per group, all cohering around the one compound issue. Each numbered item names a concrete investigation target (a file/function/flow) and what the bug-finder should check there to confirm the compound risk.
 
 6. **Append to `.qa/targets.md`**: Add your complex target groups to `.qa/targets.md`. Preserve existing content. Before the first new group, write a one-line section header like `## Complex Compound Targets (explorer-complex, <YYYY-MM-DD>)` so a human reader can distinguish your additions; the header is for humans only — the dispatch parser ignores it and processes only the `- [ ] Group: …` lines beneath it.
 

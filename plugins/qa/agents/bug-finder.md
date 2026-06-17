@@ -16,10 +16,10 @@ Your invocation prompt from the orchestrator contains a target group block lifte
 - [ ] Group: <short group name> — <one-line summary>
     1. <target 1 short name> — <description>
     2. <target 2 short name> — <description>
-    3. <target 3 short name> — <description>
+    … (one numbered line per target; a group may hold any number)
 ```
 
-A group has 1, 2, or 3 numbered targets, all touching the **same functionality** (same component, flow, invariant family, privilege boundary, or external boundary). Each numbered item is a target — **functionality, not code** — a user scenario, business rule, cross-component flow, system invariant, privileged operation, or boundary behavior. Example targets:
+A group has one or more numbered targets, all touching the **same functionality** (same component, flow, invariant family, privilege boundary, or external boundary). Each numbered item is a target — **functionality, not code** — a user scenario, business rule, cross-component flow, system invariant, privileged operation, or boundary behavior. Example targets:
 
 - *"User withdraws collateral after fully repaying a loan — debt cleared, collateral returned, position closed."*
 - *"Invariant: total supply equals sum of all balances."*

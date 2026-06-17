@@ -163,7 +163,7 @@ Highest first:
 
 ### 7. Group and write `.qa/targets.md`
 
-Group up to 3 RELEVANT targets together, then append the groups to `.qa/targets.md`. Grouping and writing are one action: each group you decide on becomes one block in the file.
+Group RELEVANT targets together, then append the groups to `.qa/targets.md`. There is **no fixed cap** on group size — a group holds as many targets as genuinely share the same functionality. Grouping and writing are one action: each group you decide on becomes one block in the file.
 
 **Why group?** A group is the unit of work for a single bug-finder agent. Grouping saves tokens because the bug-finder reads shared knowledge/reference files once instead of once per target.
 
@@ -183,18 +183,19 @@ Group up to 3 RELEVANT targets together, then append the groups to `.qa/targets.
 
 **Grouping rules:**
 
-- Group size is **1, 2, or 3** targets. Never more than 3.
-- A target with no relevant siblings is a group of 1. **Do not pad groups with weakly-related targets just to reach 3** — irrelevant siblings dilute the bug-finder's focus and waste its context.
-- When in doubt, prefer smaller groups (1–2) over forced groups of 3.
+- A group holds **as many RELEVANT targets as genuinely share the same functionality** — there is no hard upper bound. A target with no relevant siblings is a group of 1.
+- **Relevance is the only thing that earns a place in a group.** Never pad a group with weakly-related targets to make it bigger — irrelevant siblings dilute the bug-finder's focus and waste its context. Equally, never split a genuinely cohesive set just to hit some number.
+- **Split a group when it grows too large to review in one focused pass.** A group is the unit of work for a single bug-finder, and a bug-finder's attention is finite: a sprawling group reviewed shallowly is worse than several tight groups reviewed deeply. As a rule of thumb, when a group passes **roughly 5–6 targets**, or when its targets start falling into distinct sub-themes, break it into several smaller groups along the finer-grained shared functionality (e.g. split a broad *"vault"* group into *"vault deposits"*, *"vault withdrawals"*, and *"vault share accounting"*). Each resulting group must still be internally relevant by the criteria above.
+- When in doubt, prefer smaller, tightly-focused groups over one large group.
 - A group should have a **short group name** describing the shared functionality (e.g. *"collateral lifecycle"*, *"admin key rotation"*, *"oracle boundary behaviors"*).
 
-**Write format.** Append new groups to `.qa/targets.md`. Do not delete or reorder existing entries (the orchestrator tracks progress via checkboxes on the group lines). Each new group is one top-level checkbox followed by 1–3 indented target lines:
+**Write format.** Append new groups to `.qa/targets.md`. Do not delete or reorder existing entries (the orchestrator tracks progress via checkboxes on the group lines). Each new group is one top-level checkbox followed by one or more indented target lines, numbered sequentially for however many targets the group holds:
 
 ```
 - [ ] Group: <short group name> — <one-line summary of the shared functionality>
     1. <target 1 short name> — <1–2 sentence description: actor, preconditions, expected behavior/outcome. If derived from a @qa-review: todo or risk, mention it.>
     2. <target 2 short name> — <description>
-    3. <target 3 short name> — <description>
+    … (continue numbering for every target in the group)
 ```
 
 A group of one target still uses this structure (one `- [ ]` line, one indented numbered item).

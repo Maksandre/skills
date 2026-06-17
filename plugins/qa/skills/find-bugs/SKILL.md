@@ -23,7 +23,7 @@ digraph qa_find_bugs {
 
     explorer       [shape=box     label="Step 2 (LOOP): spawn explorer\n(opus, foreground) with {{SCOPE}}"];
     expl_result    [shape=diamond label="explorer final line?"];
-    bug_finders    [shape=box     label="Spawn bug-finders for unchecked\ngroups (1–3 targets each) —\nPARALLEL sliding window, max 10,\nreplenish 1-for-1"];
+    bug_finders    [shape=box     label="Spawn bug-finders for unchecked\ngroups (1 per group, any size) —\nPARALLEL sliding window, max 10,\nreplenish 1-for-1"];
     mark_done      [shape=box     label="As each returns:\nflip group's - [ ] -> - [x]\nin .qa/targets.md"];
     drained        [shape=diamond label="All bug-finders\nthis iteration done?"];
     verify2        [shape=box     label="VERIFY (Step 2):\nno uncovered targets,\nvalidate-annotations.sh clean,\nreasoning markers counted"];
@@ -180,9 +180,9 @@ Annotation-coverage script: {{VALIDATE_ANNOTATIONS_SCRIPT}}
 
 The explorer's final line of output is contractually one of:
 - `No new targets` — **LOOP EXIT**. End the workflow here and proceed to Step 6 (Verify and Report). Do not run bug-finders, correlation, POC writing, investigation, or any later step, because there is nothing new to process.
-- `New target groups: <G> (<T> targets)` — `<G>` new groups (each containing 1–3 individual targets, total `<T>`) were appended to `.qa/targets.md`. Print this line to the user, then continue to sub-step 2.
+- `New target groups: <G> (<T> targets)` — `<G>` new groups (each containing one or more individual targets, total `<T>`) were appended to `.qa/targets.md`. Print this line to the user, then continue to sub-step 2.
 
-2. Spawn bug-finder agents for **unchecked target groups** in `.qa/targets.md` using a **PARALLEL** sliding window. **The unit of work is a group, not an individual target.** A group is a top-level checkbox line of the form `- [ ] Group: <name> — …` followed by indented numbered items (1–3). Skip groups whose checkbox is already `- [x]` — those were completed in a prior iteration.
+2. Spawn bug-finder agents for **unchecked target groups** in `.qa/targets.md` using a **PARALLEL** sliding window. **The unit of work is a group, not an individual target.** A group is a top-level checkbox line of the form `- [ ] Group: <name> — …` followed by one or more indented numbered items. Skip groups whose checkbox is already `- [x]` — those were completed in a prior iteration.
 
    **Concurrency contract** (you **MUST** uphold every rule below):
    - **INVARIANT** — `concurrent_agents ≤ 10` at every moment.

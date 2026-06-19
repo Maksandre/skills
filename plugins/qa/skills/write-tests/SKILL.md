@@ -17,16 +17,16 @@ digraph qa_write_tests {
     node [fontsize=10];
 
     start          [shape=box     label="qa write-tests invoked"];
-    preflight      [shape=box     label="Preflight:\ntoolchain index OK/PARTIAL,\ntesting index has content,\ntest.sh + build.sh exist,\ncredo.md exists,\nno open human tickets"];
-    pf_ok          [shape=diamond label="All preflight checks pass?"];
-    stop_pf        [shape=box style=filled fillcolor=lightcoral label="Tell user the cause, STOP\n(usually: run qa onboarding first,\nor resolve human tickets)"];
+    preflight      [shape=box     label="Preflight:\ntoolchain index OK/PARTIAL,\ntesting index has content,\ntest.sh + build.sh exist,\ncredo.md exists,\nno open human tickets,\nresolve + validate {{SCOPE}}"];
+    pf_ok          [shape=diamond label="All preflight checks pass\nand SCOPE valid?"];
+    stop_pf        [shape=box style=filled fillcolor=lightcoral label="Tell user the cause, STOP\n(usually: run qa onboarding first,\nresolve human tickets,\nor invalid scope path)"];
 
     s1_read        [shape=box     label="Step 1: read .qa/test-plan.md"];
     s1_state       [shape=diamond label="test-plan.md state?"];
     s1_ask         [shape=box     label="Ask user: regenerate test plan?"];
     s1_ans         [shape=diamond label="user says regenerate?"];
 
-    s2_analyst     [shape=box     label="Step 2: spawn test-analyst\n(no prompt fields), wait,\npresent summary"];
+    s2_analyst     [shape=box     label="Step 2: spawn test-analyst\nwith {{SCOPE}}, wait,\npresent summary"];
     s2_gate        [shape=diamond label="User approves test plan?\n(blocking wait)"];
     s2_reread      [shape=box     label="Re-read .qa/test-plan.md\n(user may have edited)"];
 
@@ -111,6 +111,15 @@ digraph qa_write_tests {
 
 The diagram is the index. The detailed prose below is the contract. Every diamond, every LOOP EXIT, every STOP, and every "WAIT for user approval" corresponds to specific instructions in the steps that follow — do not skip a node, do not reorder, do not exit the 4b–4d loop early.
 
+## Invoke variables
+
+- **`{{SCOPE}}`** — resolved once in Preflight from the user's invocation message. One of:
+  - a single path validated against the project root (e.g. `/backend/src`),
+  - a comma-separated list of paths (files or directories — e.g. `/src/auth.ts,/src/billing/`),
+  - the literal string `the whole project` when the user gives no scope argument.
+
+  `{{SCOPE}}` is the *only* source of truth for what the user wants tested. Project-level scope documents are informational context — they do not override `{{SCOPE}}` and they are not a filter that suppresses test recommendations. Resolve it once in Preflight and pass it verbatim into the `test-analyst` spawn in Step 2. Lifetime: whole run.
+
 ## Orchestrator Rules
 
 The generic orchestrator rules — you delegate all code reading/writing/test execution to subagents, run steps in numeric order, wait for every spawned agent, and surface any human tickets — are in `../../references/orchestrator-contract.md` (at the qa plugin root). write-tests adds one run-specific rule on top of that contract:
@@ -131,6 +140,12 @@ The generic orchestrator rules — you delegate all code reading/writing/test ex
   - No → tell user: "Test credo missing. Run qa onboarding first." → STOP.
 - [ ] Search for `.qa/tickets/human-*.md`. Do any exist?
   - Yes → report them to user → STOP.
+- [ ] Resolve `{{SCOPE}}` from the user's invocation message. It accepts three shapes:
+  - **Single path** — e.g. `qa write-tests in /backend/src`. `{{SCOPE}}` is `/backend/src`. Validate the path exists.
+  - **Comma-separated list of paths** — e.g. `qa write-tests in /src/auth.ts, /src/billing/`. `{{SCOPE}}` is the list. Validate every entry exists.
+  - **Unset** — no scope argument. `{{SCOPE}}` becomes the literal string `the whole project`.
+
+  Print back the resolved scope verbatim, e.g. *"The scope is /backend/src"* or *"The scope is the whole project"*. If any provided path does not exist → print *"The scope is not valid: <missing path>"* and STOP. `{{SCOPE}}` is authoritative — do not extend, narrow, or override it from any project-level scope document.
 
 ---
 
@@ -151,7 +166,9 @@ The generic orchestrator rules — you delegate all code reading/writing/test ex
 Use this prompt template:
 
 ```
-Analyze the current project and write .qa/test-plan.md.
+The scope is {{SCOPE}}
+
+Analyze the scope above and write .qa/test-plan.md.
 ```
 
 - [ ] Wait for the agent to finish. It writes `.qa/test-plan.md`.

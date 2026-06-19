@@ -22,6 +22,7 @@ Takes a single issue (file path or inline description provided by the user) and 
 
 - **Verify every line number and code link against the REMOTE, never the local working tree.** The local copy may carry inserted review-annotation comments that shift line numbers, so a line read locally will not match what a judge or reviewer sees, and a permalink built from a local line points at the wrong code. Always `git fetch` and resolve line numbers and permalinks against the pristine remote commit (the contest / in-scope commit, or `origin/<branch>`), per `reference/links.md`. If a local line number disagrees with the remote at that commit, the local file drifted — recompute from the remote.
 - **Reference only what exists on the public remote.** The report must contain nothing local-only: no internal working-directory names, no local-only scratch files, notes, or directories, and no helper that exists only on your machine. The judge or reviewer has only the public repo or the in-scope asset. Every path, symbol, and link in the report is verified to exist on the remote at the target commit. If a symbol exists only locally, inline its body or rewrite against a public alternative.
+- **Never leak internal audit vocabulary into the report (HARD BAN).** The reviewer does not know — and must not see — the audit tooling's internal terms. The following MUST NOT appear anywhere in the output report: `L1`, `L2`, "L1/L2", "test layer" / "layer mapping", `.qa`, `.qa/` paths, "target", "target group", `@qa-review` / "annotation" (as a label on the bug), "explorer" / "bug-finder" / "poc-writer" / "skeptic" / "advocate" / "assessor", internal issue statuses ("suspected" / "reproduced" / "confirmed" / "known" / "challenged" / "out-of-scope"), issue-file names, ticket IDs, and any other find-bugs / qa-skill jargon. Translate everything into plain reviewer-facing language: describe a test as "a proof of concept" or "a test", not "an L2 test"; describe the bug by its behavior, not by an internal status or target name. Before saving, scan the report for these terms and remove every one.
 - All code links are verified permalinks derived from `git remote get-url origin` (see `reference/links.md`). Never hardcode or guess repo URLs.
 - Every code block has an explicit language tag. No bare ``` blocks.
 - All file paths in text are relative to repo root.
@@ -66,6 +67,8 @@ Apply this checklist every time without being reminded:
    - the verbatim expected output
 
 5. **Run the PoC at least once before writing the report.** Copy the output verbatim — pass/fail line, printed numbers, all of it. Do not invent or paraphrase.
+
+   **One PoC, the most significant one.** If the audit produced several PoC tests for this finding (a minimal proof the bug exists, a fuller proof of its impact, or several variants), inline only the single most significant one — the test that most directly demonstrates the highest-impact, in-scope consequence. Do not dump every test into the report; pick the one that proves the worst realistic outcome and inline that. You may note in one line that other variants exist.
 
 6. **Avoid name collisions.** If you add a top-level `const` or `fn` to a public file, pick a name that does not already exist in that file. When unsure, scope to a `let` binding inside the test function.
 

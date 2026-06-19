@@ -42,6 +42,8 @@ Verified remote permalinks to relevant documentation or code (per `links.md`). C
 
 A runnable PoC is crucial — it shows the vulnerability is real. For Solidity smart contracts you may use Immunefi's PoC templates (`immunefi-team/forge-poc-templates`). For standard bug bounty programs every PoC MUST follow the PoC Guidelines and Rules; breaking them can get the report rejected and action taken against the account. See "PoC requirements" and "PoC must be copy-pasteable" below.
 
+If the audit produced several PoC tests for this finding (a minimal proof that the bug exists, a fuller proof of its impact, or several variants), include only the single most significant one — the test that most directly demonstrates the highest-impact, in-scope consequence (the worst realistic outcome: funds drained over a reachability check, permanent freeze over a recoverable revert). Do not dump every test into the report. One decisive PoC reads better and assesses faster than a pile of partial ones; you may note in a single line that other variants exist, but inline only the one that proves the most.
+
 Optionally attach a secret Gist to help the program evaluate the report. A Gist supplements, never replaces, the PoC, and it MUST be secret. The report must still reproduce on its own without it.
 
 ### 4. Acknowledgment
@@ -60,12 +62,12 @@ Immunefi's PoC rules are strict and enforced with bans, follow them exactly.
 
 ### forge-poc-templates
 
-Immunefi maintains Foundry PoC scaffolding at `immunefi-team/forge-poc-templates` (reusable templates for reentrancy, flash-loan, price-manipulation, sandwich, plus oracle/boilerplate mocks). When a Foundry fork PoC fits, prefer this scaffold:
+Immunefi maintains Foundry PoC scaffolding at `immunefi-team/forge-poc-templates`. When a Foundry fork PoC fits, prefer this scaffold:
 
-1. Bootstrap: `forge init --template immunefi-team/forge-poc-templates --branch [template]`.
+1. Bootstrap from a template branch: `forge init --template immunefi-team/forge-poc-templates --branch [template]`. The available branches are `default` (the base scaffold), `reentrancy`, `flash_loan`, `price_manipulation`, and `sandwich`. Mock and oracle helpers are not separate branches — they ship inside the templates under `src/mocks` and `src/oracle`.
 2. Pull interfaces for the in-scope contracts with `cast interface [address]` or `cast etherscan-source [address]`.
-3. Extend the `PoC` base contract; put preconditions in `setUp()` and the exploit in `testAttack()`.
-4. Apply the `snapshot(address account, IERC20[] tokens)` modifier to the test so it prints pre-attack balances, post-attack balances, and profit automatically. A token address of `address(0x0)` denotes the chain's native token.
+3. Write the test under `test/` extending the `PoC` base contract (`src/PoC.sol`); put preconditions in `setUp()` and the exploit in the test function.
+4. Apply the `snapshot(address _user, IERC20[] memory _tokens)` modifier to the test function so it prints pre-attack balances, post-attack balances, and profit automatically. Per the templates' docs, a token of `address(0x0)` denotes the chain's native token.
 5. Run: `forge test -vv --match-path test/[test_name]`.
 
 Inline the full PoC in the report (every import, helper, constant, the fork URL placeholder, and the exact command and output). The reviewer must reproduce it from the report alone.
@@ -146,6 +148,7 @@ Programs without an explicit Responsible Publication designation fall under lega
 - No emojis, no em-dashes, no arrows or other non-keyboard unicode.
 - Bold sparingly, only for genuinely load-bearing terms. Do not bold-prefix every list item.
 - Reference only code and material that exists on the public remote in scope. Do not name, quote, or rely on any local-only file, directory, or note, the reviewer cannot see it and it does not belong in the report.
+- **Never leak internal audit vocabulary (HARD BAN).** `L1`, `L2`, "test layer", `.qa`, "target"/"target group", `@qa-review`/"annotation", internal agent names, internal issue statuses, issue-file names, ticket IDs — none of these may appear in the report. Call a proof of concept "a PoC" or "a test", describe the bug by its behavior. Scan the finished report and remove every such term before saving.
 
 ## No AI slop (apply to every line of prose)
 

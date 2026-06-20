@@ -28,7 +28,7 @@ digraph qa_find_bugs {
     drained        [shape=diamond label="All bug-finders\nthis iteration done?"];
     verify2        [shape=box     label="VERIFY (Step 2):\nno uncovered targets,\nvalidate-annotations.sh clean,\nreasoning markers counted"];
 
-    disch_recheck  [shape=box     label="Step 2.5: re-attack each\n[crit-hypothesis: discharged]\nwith a 2nd bug-finder\n(file issue OR mark re-verified)"];
+    disch_recheck  [shape=box     label="Step 2.5: re-attack each\n[crit-hypothesis: discharged]\nwith a 2nd bug-finder\n(file issue + mark refuted,\nOR mark re-verified)"];
 
     correlator     [shape=box     label="Step 3: spawn explorer-complex\nonce (foreground) — same\nprompt-pointer pattern as other agents"];
     corr_result    [shape=diamond label="correlator final line?"];
@@ -45,7 +45,7 @@ digraph qa_find_bugs {
 
     poc_query      [shape=box     label="Step 4 (LOOP): run\nquery-issues.sh suspected {{SEVERITIES}}"];
     poc_empty      [shape=diamond label="output empty?"];
-    poc_writers    [shape=box     label="Spawn poc-writers: SHARED lane\nforeground batch of 3 (WAIT per batch);\nruntime-EXCLUSIVE issues run alone,\nafter the shared batches drain"];
+    poc_writers    [shape=box     label="Spawn poc-writers: SHARED lane\nforeground batch of 5, refill per batch\n(WAIT per batch);\nruntime-EXCLUSIVE issues run alone,\nafter the shared batches drain"];
     verify4        [shape=box     label="VERIFY (Step 4):\nno suspected; reproduced have\ngreen POC in project tests"];
 
     inv_query      [shape=box     label="Step 5 (LOOP): run\nquery-issues.sh reproduced {{SEVERITIES}}"];
@@ -222,7 +222,7 @@ Your target group is:
 
 A bug that gets *filed* is re-verified four more times (poc-writer, then the Step-5 skeptic/advocate/assessor debate). A hypothesis a bug-finder closed as **"safe"** is re-verified by **no one** — so a single wrong "safe" on a money/auth path silently ends the inquiry. This step balances that asymmetry: every critical hypothesis discharged "safe" in Step 2 is re-attacked **once** by a second, independent bug-finder.
 
-1. Run `grep -rn "\[crit-hypothesis: discharged\]" {{SCOPE}}` from the project root. Each hit is a `@qa-review: reviewed` line a bug-finder used to close a `[critical-hypothesis]` target (value-movement or authorization) without filing an issue. If there are **none** → skip to Step 3.
+1. Run `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` from the project root. The pattern is **anchored to the `@qa-review: reviewed` line on purpose**: a bare `grep "\[crit-hypothesis: discharged\]"` also matches free-form prose that merely *mentions* the tag (e.g. a recheck note `// — REFUTES the prior [crit-hypothesis: discharged]`), which would re-trigger this gate on already-resolved work. Each hit is a **live** `reviewed` line a bug-finder used to close a `[critical-hypothesis]` target (value-movement or authorization) without filing an issue. If there are **none** → skip to Step 3.
 
 2. For each discharged hypothesis, spawn the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) in an **adversarial recheck** pass, using the **same PARALLEL foreground-batch pattern as Step 2** (batches of `min(10, remaining)`, all foreground — never `run_in_background`; **WAIT** for each batch; **INVARIANT** `concurrent_agents ≤ 10`; stop on rate-limit and **STOP**). Prompt template per agent:
 
@@ -236,16 +236,18 @@ Original target:
 {{TARGET_LINE_FROM_TARGETS.MD}}
 
 Do NOT trust the cited guard. Re-derive it: complete the full branch matrix (every optional/nullable or enum input × every stored lifecycle state), trace every caller-supplied field that sits OUTSIDE the signed/authenticated payload through its default/absent branch, and walk the COMPLEMENT of whatever branch the cited guard sits inside. Then do exactly ONE of:
-- Bypass exists → file an issue under .qa/issues/<severity>/ as normal (the discharge was wrong). Leave the discharge annotation as-is; your issue supersedes it.
-- Discharge genuinely holds → edit the source annotation, changing the tag `[crit-hypothesis: discharged]` to `[crit-hypothesis: re-verified]` (keep the rest of the line). This is terminal — it will not be rechecked again.
+- Bypass exists (the discharge was wrong) → file an issue under .qa/issues/<severity>/ as normal, AND edit the source annotation: change its tag [crit-hypothesis: discharged] -> [crit-hypothesis: refuted] and append "-> <filed issue id>" so the overturned "safe" verdict is visible. This is terminal.
+- Discharge genuinely holds → edit the source annotation, changing the tag [crit-hypothesis: discharged] -> [crit-hypothesis: re-verified] (keep the rest of the line). This is terminal.
+
+In BOTH outcomes you MUST rewrite the [crit-hypothesis: discharged] tag off the @qa-review: reviewed line — "refuted" if you filed an issue, "re-verified" if it held. The gate's exit condition is "no reviewed line still says discharged", so a recheck that files an issue but leaves the tag in place loops forever. Also do NOT reproduce the literal bracketed token [crit-hypothesis: discharged] anywhere in a prose note (refer to it as "the prior discharge") — the bracketed token must survive only as the live tag you just rewrote.
 ```
 
 Where `{{DISCHARGE_ANNOTATION}}` is the grep hit (the `file:line` plus the full `@qa-review: reviewed … [crit-hypothesis: discharged] …` line) and `{{TARGET_LINE_FROM_TARGETS.MD}}` is the matching `[critical-hypothesis]` target block.
 
-3. When a batch returns, re-run the grep from sub-step 1 and spawn the next batch until none remain. A hit that is **still** `[crit-hypothesis: discharged]` after its agent returned means the recheck agent neither filed nor re-verified — re-spawn it **once**; if it still does not resolve, create `.qa/tickets/human-<timestamp>.md` and continue. Issues newly filed here flow into Step 4 (POC) and Step 5 (assessment) like any other.
+3. When a batch returns, re-run the sub-step 1 grep and spawn the next batch until none remain. A reviewed line that **still** carries `[crit-hypothesis: discharged]` after its agent returned means the recheck failed to apply its terminal rewrite (neither `refuted` nor `re-verified`) — re-spawn it **once**; if it still does not resolve, create `.qa/tickets/human-<timestamp>.md` and continue. (Because both successful outcomes now rewrite the tag off the reviewed line, a lingering `discharged` is an unambiguous "recheck didn't finish" — never an "issue was filed but the tag was left behind.") Issues newly filed here flow into Step 4 (POC) and Step 5 (assessment) like any other.
 
 **VERIFY** (after the loop):
-- [ ] `grep -rn "\[crit-hypothesis: discharged\]" {{SCOPE}}` returns empty — every critical-hypothesis discharge is now either a filed issue or `[crit-hypothesis: re-verified]`.
+- [ ] `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` returns empty — every critical-hypothesis discharge is now terminal: `[crit-hypothesis: refuted]` (a bug was filed) or `[crit-hypothesis: re-verified]` (it held). No reviewed line still says `discharged`.
 
 ## Step 3: Complex Bug Correlation
 
@@ -307,14 +309,17 @@ You **MUST** read `.qa/knowledge/testing/index.md` and `.qa/knowledge/toolchain/
 - **`{{L1_LAYER}}`** — the project's unit-test layer (most isolated, in-process). Pick the framework `.qa/knowledge/testing/index.md` lists with the most isolated setup (typically labeled "unit", or the framework that uses an in-memory mock environment).
 - **`{{L2_LAYER}}`** — the **most production-faithful environment the project supports** for proving real impact through the real verification chain. Decide between two cases and **state in the value which one it is**, because that decides whether a live runtime comes up:
   - **Live runtime available** — if `.qa/knowledge/testing/index.md` documents an end-to-end / external-driver framework AND `.qa/knowledge/toolchain/index.md` does **not** list `.qa/scripts/run.sh` as `N/A`: set `{{L2_LAYER}}` to that external-driver layer (the framework for talking to a separately-running instance through its external interface — HTTP/RPC/CLI/SDK/on-the-wire client). This is the preferred L2.
+    - **This test is mechanical — when both clauses hold, `{{L2_LAYER}}` IS the live-runtime driver, full stop.** You **MUST NOT** downgrade it to the in-process layer because you predict the findings will be hard or impossible to reproduce through the external interface (migrations / `on_runtime_upgrade`, genesis/storage states, deferred scheduling, upgrade-only code paths, etc.), nor because bringing the runtime up is slow or might fail its healthcheck. That per-finding "can't reproduce at L2" judgment belongs to the **poc-writer** — made one finding at a time and **documented**, by dropping to `{{L2_FALLBACK_LAYER}}` (below). It is **never** a blanket up-front decision by the orchestrator that zeroes the live layer out for every finding. If runtime bring-up genuinely cannot proceed, that is the Pre-loop C ticket/STOP path — **not** a reason to relabel the mapping to in-process.
   - **In-process only** — otherwise: set `{{L2_LAYER}}` to the project's in-process integration layer — the framework that wires the buggy module up with its real callers and validation (no mocked safeguards). May be the same framework as L1 if the project does not separate them; if so, say so explicitly in the value.
-- **`{{L2_FALLBACK_LAYER}}`** — the project's in-process **integration** layer (real callers + validation, no mocked safeguards), offered as the lower-fidelity fallback for L2. Set it to that integration framework **only when `{{L2_LAYER}}` is a live-runtime layer and a distinct in-process integration layer exists**. Otherwise — when `{{L2_LAYER}}` is already the in-process integration layer, or the project has no separate integration layer — set `{{L2_FALLBACK_LAYER}}` to the literal string `none — L2 has no lower-fidelity fallback on this project`. The poc-writer may only use this fallback after documenting that the bug is impossible to reproduce at `{{L2_LAYER}}`.
+- **`{{L2_FALLBACK_LAYER}}`** — the project's in-process **integration** layer (real callers + validation, no mocked safeguards), offered as the lower-fidelity fallback for L2. Set it to that integration framework **only when `{{L2_LAYER}}` is a live-runtime layer and a distinct in-process integration layer exists** — and in that case it **MUST** be that layer, **never** `none`, so every poc-writer has a documented place to drop to for the findings whose state the external interface genuinely cannot set up. Otherwise — when `{{L2_LAYER}}` is already the in-process integration layer, or the project has no separate integration layer — set `{{L2_FALLBACK_LAYER}}` to the literal string `none — L2 has no lower-fidelity fallback on this project`. The poc-writer may only use this fallback after documenting that the bug is impossible to reproduce at `{{L2_LAYER}}`.
 
 If the knowledge files are missing or skeletal, create `.qa/tickets/human-<timestamp>.md` and **STOP** — qa-onboarding is the upstream skill that produces them and the run cannot continue without a defensible mapping.
 
 ### Pre-loop C: bring up infrastructure (if the primary L2 uses a live runtime)
 
 If `{{L2_LAYER}}` is the in-process integration layer (no live-runtime driver), set `{{INFRA_STATUS}}` to `"no live runtime — L2 runs in-process on this project"` and skip the rest of this sub-step.
+
+**Skip on that ground alone.** A live `{{L2_LAYER}}` is brought up here **even when** its build is slow (a 20–40 min cold build is normal) or you suspect the healthcheck may fail. Build cost is **never** a reason to skip, and a healthcheck failure is decided by step 3's script below (→ infra ticket + STOP), **not** predicted in advance to avoid the work. A user instruction to "not stop" / "finish the workflow" means run this real path to completion — it is **not** license to route around the production-faithful layer.
 
 Otherwise:
 
@@ -345,18 +350,19 @@ Two rules:
 
 ### Iteration
 
-Process suspected issues with **two lanes**, all poc-writers running in the **foreground** (never `run_in_background`), with a concurrency budget of **3**:
+Process suspected issues with **two lanes**, all poc-writers running in the **foreground** (never `run_in_background`), with a concurrency budget of **5**:
 
-- **Shared lane** — parallel-safe issues, run as foreground batches of up to 3.
+- **Shared lane** — parallel-safe issues, run as foreground batches of up to 5, refilled each time a batch returns (the same dispatch shape as Step 2's bug-finder loop).
 - **Exclusive lane** — runtime-exclusive issues, run strictly **one at a time and alone** (no other poc-writer of either lane in flight), after the shared lane has fully drained.
 
 **Concurrency contract** (you **MUST** uphold every rule):
 
-- **INVARIANT** — at most 3 poc-writers concurrent; a runtime-exclusive poc-writer runs **alone** (it is the only poc-writer in flight while it runs).
+- **INVARIANT** — at most 5 poc-writers concurrent; a runtime-exclusive poc-writer runs **alone** (it is the only poc-writer in flight while it runs).
 - **All poc-writers run in the FOREGROUND** — never pass `run_in_background: true`.
-- **ON each entry and each batch return** — run `scripts/query-issues.sh suspected {{SEVERITIES}}` (the set changes as agents move/relabel files), then classify each path (Pre-loop D):
-  - If **shared** issues remain unspawned → in a single message spawn a batch of `min(3, shared_remaining)` shared poc-writers (`Execution mode: shared`), then **WAIT** for the whole batch to return before re-querying.
+- **ON each entry and after every batch returns** — re-run `scripts/query-issues.sh suspected {{SEVERITIES}}` (the set changes as agents move/relabel files), then classify each path (Pre-loop D) and **immediately spawn the next batch** to refill the lane — exactly as Step 2's bug-finder loop spawns its next batch the moment one returns. Never let the lane sit idle while suspected issues of a selected severity remain:
+  - If **shared** issues remain unspawned → in a single message spawn a batch of `min(5, shared_remaining)` shared poc-writers (`Execution mode: shared`), then **WAIT** for the whole batch to return before re-querying.
   - Else, if **no shared** issues remain unspawned and **exclusive** issues remain → spawn exactly **one** exclusive poc-writer (`Execution mode: exclusive`) in the foreground, **WAIT** for it to return, then re-query. Do not spawn anything alongside it.
+  - Repeat this query-then-refill cycle until `scripts/query-issues.sh suspected {{SEVERITIES}}` is empty and no poc-writer is in flight (the **LOOP EXIT** below).
 - **ON rate-limit error from a spawn** — stop spawning new agents, let the current batch finish, report the limit hit, and **STOP**.
 
 Use this prompt template for each agent (fill `Execution mode` with the lane that dispatched it):

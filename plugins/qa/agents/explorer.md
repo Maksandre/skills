@@ -136,7 +136,7 @@ The annotation grammar (`reviewed` / `todo` / `risk` / `issue` forms and their s
 - **Every `risk`** → one re-evaluation target per risk, citing `<file>:<line>`. Suppress only on exact `<file>:<line>` match in an existing target. Scenario-name match does **not** suppress.
 - **Files with zero annotations** touching entry points / privilege checks / state hotspots → emit a target.
 - **Checked targets with no matching `reviewed` annotations** → re-review target.
-- **`reviewed` carrying `[crit-hypothesis: discharged]`** → do **NOT** re-target it. The orchestrator's Step-2 discharge-recheck gate owns these (it spawns the second bug-finder directly); re-emitting them as explorer targets would double-handle and risk a non-terminating loop. A `[crit-hypothesis: re-verified]` annotation is **terminal** — the second pass already ran; leave it.
+- **`reviewed` carrying `[crit-hypothesis: discharged]`** → do **NOT** re-target it. The orchestrator's Step-2 discharge-recheck gate owns these (it spawns the second bug-finder directly); re-emitting them as explorer targets would double-handle and risk a non-terminating loop. The terminal tags `[crit-hypothesis: re-verified]` (held) and `[crit-hypothesis: refuted]` (overturned, issue filed) mean the second pass already ran — leave them too.
 
 **Before printing the final line:** grep `@qa-review: risk` and `@qa-review: todo` in scope. Every match must be quoted by `<file>:<line>` in an existing or just-appended target, or you missed it.
 

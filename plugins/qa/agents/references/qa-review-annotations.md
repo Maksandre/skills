@@ -40,7 +40,7 @@ A filed bug is verified four more times (poc-writer, skeptic, advocate, assessor
   ```
   // @qa-review: reviewed — request field malleability — [crit-hypothesis: discharged] the quantity field is outside the signed token, but the per-step bound at L<NN> runs in BOTH branches: when present it is checked against the remaining allowance, and when absent the request is rejected earlier at L<MM> (field-required guard); no absent-field-on-already-advanced path reaches the effect.
   ```
-- **Orchestrator** (find-bugs Step-2 discharge-recheck gate) greps for `[crit-hypothesis: discharged]` and spawns a second, independent bug-finder to refute it. That re-checker either files an issue (the discharge was wrong) or, if it confirms, rewrites the tag to `[crit-hypothesis: re-verified]`, which is **terminal** — never rechecked again. The explorer must not re-target either tag (see "How the explorer mines annotations").
+- **Orchestrator** (find-bugs Step-2 discharge-recheck gate) greps the `@qa-review: reviewed` lines for `[crit-hypothesis: discharged]` and spawns a second, independent bug-finder to refute it. That re-checker resolves it to one of **two terminal tags, always rewriting `discharged` off the reviewed line**: `[crit-hypothesis: refuted]` if it found the bypass (it also files an issue), or `[crit-hypothesis: re-verified]` if the discharge held. Both are terminal — never rechecked again. The gate's exit condition is that **no reviewed line still says `discharged`**, so the re-checker must never leave the tag behind (a filed issue with the tag left in place would loop the gate forever). The explorer must not re-target any of these tags (see "How the explorer mines annotations").
 
 ## The file-level annotation: `@qa-review-file:` (explorer-owned)
 
@@ -103,7 +103,7 @@ The explorer greps the codebase within scope for `@qa-review:` and uses the anno
 - **Every `risk` → one re-evaluation target**, citing its `<file>:<line>`. Suppress only on exact `<file>:<line>` match. Scenario-name match does **not** suppress.
 - A file with zero annotations that touches an entry point, privilege check, or state-mutation hotspot is treated as never-reviewed — formulate a target that forces its review.
 - A target marked checked in `.qa/targets.md` whose supporting code carries no `reviewed` annotations for that target is a suspicious coverage claim — emit a re-review target.
-- A `reviewed` tagged `[crit-hypothesis: discharged]` is **not** an explorer re-target — the orchestrator's discharge-recheck gate owns it. `[crit-hypothesis: re-verified]` is terminal. Leave both alone.
+- A `reviewed` tagged `[crit-hypothesis: discharged]` is **not** an explorer re-target — the orchestrator's discharge-recheck gate owns it. `[crit-hypothesis: re-verified]` (held) and `[crit-hypothesis: refuted]` (overturned, issue filed) are terminal. Leave all three alone.
 
 ## How the assessor updates annotations
 

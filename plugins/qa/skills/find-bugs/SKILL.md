@@ -235,7 +235,7 @@ Discharged verdict (file:line + the full reviewed annotation):
 Original target:
 {{TARGET_LINE_FROM_TARGETS.MD}}
 
-Do NOT trust the cited guard. Re-derive it: complete the full branch matrix (every Option/enum input × every stored lifecycle state), trace every caller-/relayer-controlled field that sits OUTSIDE the signed/authenticated payload through its default/None branch, and walk the COMPLEMENT of whatever branch the cited guard sits inside. Then do exactly ONE of:
+Do NOT trust the cited guard. Re-derive it: complete the full branch matrix (every optional/nullable or enum input × every stored lifecycle state), trace every caller-supplied field that sits OUTSIDE the signed/authenticated payload through its default/absent branch, and walk the COMPLEMENT of whatever branch the cited guard sits inside. Then do exactly ONE of:
 - Bypass exists → file an issue under .qa/issues/<severity>/ as normal (the discharge was wrong). Leave the discharge annotation as-is; your issue supersedes it.
 - Discharge genuinely holds → edit the source annotation, changing the tag `[crit-hypothesis: discharged]` to `[crit-hypothesis: re-verified]` (keep the rest of the line). This is terminal — it will not be rechecked again.
 ```

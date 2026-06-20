@@ -45,6 +45,11 @@ Each FRAME pallet (`#[frame_support::pallet]` module) or runtime aggregation. Pr
 - Events emitted before the operation actually succeeds
 - Desync between paired storage items (a map and its aggregate/count)
 
+### Migrations & runtime upgrades
+- **Unwired migration (dead code that silently no-ops).** A `pub` migration fn that is unit-tested but **absent from every `on_runtime_upgrade` hook and the runtime `Migrations` tuple** never runs — its state fold (map rename, deprecated-storage cleanup, reserve carry-over) silently never happens. Reading the migration body proves nothing about whether it executes. **For every migration target, grep the runtime + pallet `hooks.rs` for the migration fn name; zero call-sites outside its own module and `#[cfg(test)]`/`tests/` → file it as a bug.** Impact = whatever the fold was meant to do is never applied (orphaned/stranded storage, un-migrated value), recoverable only by a later wiring fix.
+- **Value-representation migration without before/after EQUIVALENCE.** Conservation (no net value leak) is **not** the same property as equivalence (the post-migration observable reproduces the pre-migration value). A migration that re-encodes a price/weight/reserve can conserve total value while making the *observable* (e.g. AMM spot price) jump discontinuously. **For any migration that transforms a value representation, verify the post-migration observable equals the pre-migration one across the WHOLE input domain — explicitly including clamp / fallback / saturating-cast / default-on-out-of-range branches** (e.g. a weight clamped to `[0.01,0.99]` that falls back to `0.5/0.5` collapses price for out-of-range subnets). A project test that exercises the fallback path is a strong signal the fallback is reachable in production.
+- Migration not idempotent / no `HasMigrationRun` guard → double-applied on re-run; unbounded `clear_prefix`/`translate` in one block → over-weight upgrade.
+
 ### Unsigned Transactions
 - `validate_unsigned` that does minimal/no parameter validation — open spam surface
 - No replay protection (missing nonce / epoch / `provides`+`longevity` tagging)
@@ -106,6 +111,10 @@ For each class: what to grep for, the vulnerable idiom, and the shape of the fix
   }
   ```
 
+### Migrations
+- **Grep tells (unwired):** for each `pub fn migrate_*`, `grep -rn "<fn_name>" --include=*.rs runtime pallets | grep -vE "/<own_module>.rs|tests"`. If the only hits are its own `mod` declaration and tests, it is **never called** → bug. Cross-check the runtime `Migrations` tuple in `runtime/src/lib.rs` and every `on_runtime_upgrade` in `*/hooks.rs`.
+- **Grep tells (equivalence):** a migration reading a price/weight/reserve source and writing a new representation, with a `clamp`/`min`/`max`/`unwrap_or`/`saturating_` on the derived value — the clamp/fallback branch is where the observable diverges. Assert old-observable == new-observable on inputs that hit the fallback, not just on the in-range default.
+
 ### Verify-first, write-last
 - **Grep tells:** `::mutate(` / `::put(` / `deposit_event(` appearing **before** the `ensure!` / `?` that validates the call; a fallible dispatchable with no `#[transactional]` on a pre-v0.9.25 runtime.
 - **Vulnerable → fixed:** validate everything first, then write, then emit — or wrap the body in `#[transactional]` so a later failure rolls writes back.
@@ -165,9 +174,9 @@ Stack signals for the domain-agnostic lenses in `lenses/*.md`. The lens file own
 
 | Lens | Substrate signals |
 |------|-------------------|
-| access-control | `ensure_signed` where `ensure_root`/`ForceOrigin`/`AdminOrigin` is needed, missing origin check on force/admin ops, `pallet_sudo` in production, misconfigured `EnsureOrigin` |
+| access-control | `ensure_signed` where `ensure_root`/`ForceOrigin`/`AdminOrigin` is needed, missing origin check on force/admin ops, `pallet_sudo` in production, misconfigured `EnsureOrigin`; **caller/relayer-controlled fields that sit OUTSIDE the signed payload** — a `verify(order.encode())` that signs the inner struct while an outer wrapper field (`partial_fill`, fee, deadline) is unsigned and consumed via `unwrap_or(default)` |
 | arithmetic-precision | raw `+ - * /` in dispatchables, missing `checked_*`/`saturating_*`, truncating `as u*`/`as i*` casts, share/fee/rate math |
-| state-invariant | write-before-verify, missing `#[transactional]`, event emitted before success, map vs aggregate desync, post-`ensure!` gaps |
+| state-invariant | write-before-verify, missing `#[transactional]`, event emitted before success, map vs aggregate desync, post-`ensure!` gaps; **unwired migration (never called) and value-representation migration without before/after equivalence on clamp/fallback branches** |
 | asymmetry | deposit/withdraw, reserve/unreserve, lock/unlock, mint/burn pairs — rounding in both directions |
 | boundary | unchecked `v[i]`, empty vec, zero-divisor, unbounded input vectors, first/last loop iteration, uninitialized storage default |
 | economic | weight vs real cost (spam economics), undersized fees, unbounded storage iteration, value-bearing use of weak randomness |

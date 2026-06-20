@@ -31,6 +31,17 @@ Use the language's native comment syntax. Replace `//` with the appropriate comm
 - **`risk`** — purely hypothetical concern (future code change, swapped dependency, unspecified deployment). If a concrete call chain exists in **current** code — even via a careless privileged actor (`treasury=0`, `receiver=0`, wrong callback target) — it is an `issue`, not a `risk`. Invalid hedges: out-of-scope, prior-audit-mentioned, upstream-does-it, owner/admin/governance-only, "documented as intentional", "not exploitable today".
 - **`issue`** — points at the issue file produced for a suspected bug. The assessor updates this annotation as the issue's status evolves (suspected → reproduced → confirmed/known/challenged/out-of-scope).
 
+## Critical-hypothesis discharge tags (the asymmetry brake)
+
+A filed bug is verified four more times (poc-writer, skeptic, advocate, assessor); a `reviewed` "safe" verdict is verified by **no one**. To stop a single wrong "safe" from permanently closing a money/auth question, money-movement and authorization hypotheses carry a recheck handshake across three agents:
+
+- **Explorer** appends `[critical-hypothesis]` to a target line for a value-movement or authorization hypothesis (see `explorer.md` step 7).
+- **Bug-finder**, if it discharges that hypothesis `reviewed` instead of filing an issue, writes a **refutation-style** annotation tagged `[crit-hypothesis: discharged]` — quoting the guard, naming the branch it sits inside, and showing the bypass fails on every branch (incl. `None`/default/unsigned-field and already-advanced stored states). Example:
+  ```
+  // @qa-review: reviewed — order field malleability — [crit-hypothesis: discharged] partial_fill is unsigned but the over-fill bound at L673 runs in BOTH branches: the Some(_) arm checks partial_fill<=max_fill, and the None arm is rejected earlier at L661 (RelayerRequiredForPartialFill); no None-on-PartiallyFilled path reaches the swap.
+  ```
+- **Orchestrator** (find-bugs Step-2 discharge-recheck gate) greps for `[crit-hypothesis: discharged]` and spawns a second, independent bug-finder to refute it. That re-checker either files an issue (the discharge was wrong) or, if it confirms, rewrites the tag to `[crit-hypothesis: re-verified]`, which is **terminal** — never rechecked again. The explorer must not re-target either tag (see "How the explorer mines annotations").
+
 ## The file-level annotation: `@qa-review-file:` (explorer-owned)
 
 The four forms above are **function/block-level** and are the bug-finder's. There is exactly **one** file/module-level annotation, written **only by the explorer**. It has no sub-keyword — just the prefix and a free-text comment:
@@ -92,6 +103,7 @@ The explorer greps the codebase within scope for `@qa-review:` and uses the anno
 - **Every `risk` → one re-evaluation target**, citing its `<file>:<line>`. Suppress only on exact `<file>:<line>` match. Scenario-name match does **not** suppress.
 - A file with zero annotations that touches an entry point, privilege check, or state-mutation hotspot is treated as never-reviewed — formulate a target that forces its review.
 - A target marked checked in `.qa/targets.md` whose supporting code carries no `reviewed` annotations for that target is a suspicious coverage claim — emit a re-review target.
+- A `reviewed` tagged `[crit-hypothesis: discharged]` is **not** an explorer re-target — the orchestrator's discharge-recheck gate owns it. `[crit-hypothesis: re-verified]` is terminal. Leave both alone.
 
 ## How the assessor updates annotations
 

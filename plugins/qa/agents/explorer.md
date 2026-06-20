@@ -136,6 +136,7 @@ The annotation grammar (`reviewed` / `todo` / `risk` / `issue` forms and their s
 - **Every `risk`** → one re-evaluation target per risk, citing `<file>:<line>`. Suppress only on exact `<file>:<line>` match in an existing target. Scenario-name match does **not** suppress.
 - **Files with zero annotations** touching entry points / privilege checks / state hotspots → emit a target.
 - **Checked targets with no matching `reviewed` annotations** → re-review target.
+- **`reviewed` carrying `[crit-hypothesis: discharged]`** → do **NOT** re-target it. The orchestrator's Step-2 discharge-recheck gate owns these (it spawns the second bug-finder directly); re-emitting them as explorer targets would double-handle and risk a non-terminating loop. A `[crit-hypothesis: re-verified]` annotation is **terminal** — the second pass already ran; leave it.
 
 **Before printing the final line:** grep `@qa-review: risk` and `@qa-review: todo` in scope. Every match must be quoted by `<file>:<line>` in an existing or just-appended target, or you missed it.
 
@@ -203,6 +204,8 @@ A group of one target still uses this structure (one `- [ ]` line, one indented 
 Keep group names and target names short and unique — bug-finders will use the **target name** (not the group name) as the `<target name>` in their `@qa-review` annotations. Each numbered item description must give a bug-finder enough to trace the flow in code.
 
 **Named hypotheses bind the bug-finder.** When you have a concrete suspicion about a specific behavior, phrase it as a *question to verify* (not as a found bug — you don't find bugs, you point at where to look). The bug-finder then owes you either an issue file confirming the hypothesis or a `@qa-review: reviewed` with a citation showing the specific guard that disproves it.
+
+**Tag critical hypotheses.** When a named hypothesis is about **value movement** (priority 1) or **authorization** (priority 2) — i.e. a wrong "safe" answer means lost funds or a broken privilege boundary — append the literal tag `[critical-hypothesis]` to that numbered target line. This marks it for the orchestrator's Step-2 discharge-recheck gate: if a bug-finder discharges it "safe" instead of filing an issue, a second independent bug-finder re-attacks that verdict. Tag deliberately — only genuine money/auth hypotheses, not every dimension prompt — so the recheck budget lands where a false negative is catastrophic. Example: `2. Order field malleability — Is anything the relayer controls (e.g. partial_fill) outside the signed payload and thus malleable to over-execute the order? [critical-hypothesis]`
 
 - Good (suspicion-shaped): *"does function X silently catch reverts and return 0?"*, *"is metadata Y bound to the signed hash?"*, *"do boundary-second checkpoints qualify for the previous snapshot?"*
 - Avoid (finding-shaped): *"function X silently catches reverts and returns 0"*, *"metadata Y is unbound"* — these read as confirmed bugs, which is bug-finder territory.

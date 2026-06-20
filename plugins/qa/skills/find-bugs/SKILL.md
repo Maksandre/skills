@@ -28,6 +28,8 @@ digraph qa_find_bugs {
     drained        [shape=diamond label="All bug-finders\nthis iteration done?"];
     verify2        [shape=box     label="VERIFY (Step 2):\nno uncovered targets,\nvalidate-annotations.sh clean,\nreasoning markers counted"];
 
+    disch_recheck  [shape=box     label="Step 2.5: re-attack each\n[crit-hypothesis: discharged]\nwith a 2nd bug-finder\n(file issue OR mark re-verified)"];
+
     correlator     [shape=box     label="Step 3: spawn explorer-complex\nonce (foreground) — same\nprompt-pointer pattern as other agents"];
     corr_result    [shape=diamond label="correlator final line?"];
     corr_finders   [shape=box     label="Spawn bug-finders for new\ncomplex groups in .qa/targets.md —\nPARALLEL foreground batch, max 10,\nWAIT for whole batch"];
@@ -70,7 +72,7 @@ digraph qa_find_bugs {
     drained -> bug_finders [label="no — spawn next batch"];
     drained -> explorer [label="yes — re-run explorer"];
 
-    verify2 -> correlator -> corr_result;
+    verify2 -> disch_recheck -> correlator -> corr_result;
     corr_result -> verify3 [label="No compound bugs found"];
     corr_result -> corr_finders [label="New complex target groups: <G>"];
     corr_finders -> corr_mark -> corr_drained;
@@ -102,6 +104,7 @@ Copy this checklist and track your progress:
 ```
 - [ ] Step 1: Preflight
 - [ ] Step 2: Discover and Find Bugs
+- [ ] Step 2.5: Critical-hypothesis discharge recheck
 - [ ] Step 3: Complex Bug Correlation
 - [ ] Step 4: POC Writing
 - [ ] Step 5: Assessment
@@ -214,6 +217,35 @@ Your target group is:
 - [ ] There are no uncovered targets under the scope (every `- [ ] Group: …` line in `.qa/targets.md` is now `- [x]`).
 - [ ] **Annotation-coverage gate clean.** This runs only after the loop exits on `No new targets` (the explorer's terminal pass). Run `scripts/validate-annotations.sh {{SCOPE}}` from the project root. It **MUST** report zero unannotated files (exit 0) — every source file in scope carries a terminal `@qa-review-file:` line placed by the explorer once that file was genuinely done. If it lists any file, the explorer exited early in violation of its contract: re-spawn the explorer (same prompt) so it certifies the remaining files (or discovers they still need targets — in which case the loop continues), then re-run the gate. Do **not** proceed to Step 3 while the gate is dirty.
 - [ ] **Reasoning markers counted.** Read each `bug-finder`'s **Reasoning-markers recap** (and the `explorer`'s in-narration markers), grep for `[Feynman:`, `[Socratic:`, and `[Inversion:`, and report the total marker count to the user. For each reviewed file (a file an agent annotated with `@qa-review`, or any recap line) that carries **zero** markers — and for any bug-finder that returned no recap — record a **workflow warning** naming the file and the agent: a zero-marker reviewed file is a shallow pass. This warning is surfaced in the Step 6 report; it does **not** STOP the run. (Full duty in `../../references/orchestrator-contract.md` → "Reasoning markers".)
+
+## Step 2.5: Critical-hypothesis discharge recheck
+
+A bug that gets *filed* is re-verified four more times (poc-writer, then the Step-5 skeptic/advocate/assessor debate). A hypothesis a bug-finder closed as **"safe"** is re-verified by **no one** — so a single wrong "safe" on a money/auth path silently ends the inquiry. This step balances that asymmetry: every critical hypothesis discharged "safe" in Step 2 is re-attacked **once** by a second, independent bug-finder.
+
+1. Run `grep -rn "\[crit-hypothesis: discharged\]" {{SCOPE}}` from the project root. Each hit is a `@qa-review: reviewed` line a bug-finder used to close a `[critical-hypothesis]` target (value-movement or authorization) without filing an issue. If there are **none** → skip to Step 3.
+
+2. For each discharged hypothesis, spawn the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) in an **adversarial recheck** pass, using the **same PARALLEL foreground-batch pattern as Step 2** (batches of `min(10, remaining)`, all foreground — never `run_in_background`; **WAIT** for each batch; **INVARIANT** `concurrent_agents ≤ 10`; stop on rate-limit and **STOP**). Prompt template per agent:
+
+```
+Adversarial discharge recheck. A prior bug-finder closed a CRITICAL (money/auth) hypothesis as SAFE without filing an issue. Your job is to REFUTE that discharge — assume it is wrong until you have re-proven it yourself.
+
+Discharged verdict (file:line + the full reviewed annotation):
+{{DISCHARGE_ANNOTATION}}
+
+Original target:
+{{TARGET_LINE_FROM_TARGETS.MD}}
+
+Do NOT trust the cited guard. Re-derive it: complete the full branch matrix (every Option/enum input × every stored lifecycle state), trace every caller-/relayer-controlled field that sits OUTSIDE the signed/authenticated payload through its default/None branch, and walk the COMPLEMENT of whatever branch the cited guard sits inside. Then do exactly ONE of:
+- Bypass exists → file an issue under .qa/issues/<severity>/ as normal (the discharge was wrong). Leave the discharge annotation as-is; your issue supersedes it.
+- Discharge genuinely holds → edit the source annotation, changing the tag `[crit-hypothesis: discharged]` to `[crit-hypothesis: re-verified]` (keep the rest of the line). This is terminal — it will not be rechecked again.
+```
+
+Where `{{DISCHARGE_ANNOTATION}}` is the grep hit (the `file:line` plus the full `@qa-review: reviewed … [crit-hypothesis: discharged] …` line) and `{{TARGET_LINE_FROM_TARGETS.MD}}` is the matching `[critical-hypothesis]` target block.
+
+3. When a batch returns, re-run the grep from sub-step 1 and spawn the next batch until none remain. A hit that is **still** `[crit-hypothesis: discharged]` after its agent returned means the recheck agent neither filed nor re-verified — re-spawn it **once**; if it still does not resolve, create `.qa/tickets/human-<timestamp>.md` and continue. Issues newly filed here flow into Step 4 (POC) and Step 5 (assessment) like any other.
+
+**VERIFY** (after the loop):
+- [ ] `grep -rn "\[crit-hypothesis: discharged\]" {{SCOPE}}` returns empty — every critical-hypothesis discharge is now either a filed issue or `[crit-hypothesis: re-verified]`.
 
 ## Step 3: Complex Bug Correlation
 
@@ -455,6 +487,10 @@ This step has two phases: **VERIFY** completeness across all issues, then **REPO
 1. You **MUST** run `scripts/query-issues.sh --counts` and record the summary.
 2. You **MUST** run `scripts/query-issues.sh suspected` and `scripts/query-issues.sh reproduced`.
 3. You **MUST** run `scripts/query-issues.sh confirmed` and, for each returned path, read the file to check the `poc:` field.
+4. **Lost-finding reconciliation.** A multi-session run on a repo that is `git pull`/`checkout`-updated between sessions can drop an already-`confirmed`/`known` issue file while its `@qa-review: issue` annotations (and `.qa/targets.md` references) survive — a confirmed finding silently evaporates from the deliverable. Detect orphans:
+   - Collect every `bug-<unix-ms>-<slug>` id recorded as `status: confirmed` or `status: known` anywhere the run persisted it: `grep -rhoE "bug-[0-9]{13}-[a-z0-9-]+\.md \| .* status: (confirmed|known)" {{SCOPE}} .qa/targets.md .qa/annotations-snapshots/ 2>/dev/null`, take the unique ids.
+   - For **each** such id, verify a live issue file exists (`.qa/issues/**/<id>.md`) **or** the id is represented in the current report (a re-filed successor covering the same finding, or an explicit disposition).
+   - Any id that is recorded `confirmed`/`known` but has **no live file and no successor** is a **lost finding**. It requires an explicit disposition before the run may report: `superseded-by <commit/PR/issue>` (the underlying code changed and the finding no longer applies — e.g. an upstream fix) or `still-open` (re-file it). Record the disposition in `.qa/tickets/human-<timestamp>.md`.
 
 **VERIFY**:
 
@@ -462,6 +498,7 @@ This step has two phases: **VERIFY** completeness across all issues, then **REPO
 - [ ] `scripts/query-issues.sh reproduced` output is empty. `reproduced` is an intermediate status — it **MUST NOT** appear at this point.
 - [ ] Allowed final statuses are exactly: `can't-reproduce`, `known`, `confirmed`, `challenged`, `out-of-scope`. Any other status is an error.
 - [ ] Every issue with `status: confirmed` has a non-empty `poc:` field pointing to a test file in the project's codebase.
+- [ ] **No orphaned confirmed/known finding.** Every id from step 4 has a live issue file, a report successor, or a written `superseded-by`/`still-open` disposition. An undispositioned orphan **STOPS** the run — report the id(s) and the annotations that reference them.
 - [ ] If any condition above fails, report the specific issue file(s) and **STOP** — do not proceed to Phase B.
 
 ### Phase B — Report
@@ -495,3 +532,12 @@ Where `<SCOPE>` is the user-supplied scope from Step 1 (e.g. `src/`, `.`). Resol
 If the script errors (missing scope path, permission issue, etc.), surface the error to the user as a one-line **Warning** under the Phase B report. Do not abort the run — at this point the find-bugs work is already complete; a missing snapshot just means a future `qa-migrate-annotations` invocation will be a no-op until find-bugs is re-run.
 
 The snapshot writer appends a new `.qa/annotations-snapshots/<id>/` each run, so re-running find-bugs adds a fresh baseline of the current annotated state without discarding earlier ones.
+
+**Also persist the issue files into the same snapshot.** Annotations are snapshotted because a tree-changing git operation clobbers them; the issue files under `.qa/issues/` are equally at risk when sessions span repo updates, yet the snapshot above captures only source. After the snapshot script returns, copy the current issues into that run's snapshot dir so confirmed findings survive a future reset and the Phase-A reconciliation gate has a source of truth to diff against:
+
+```bash
+SNAP=$(ls -dt .qa/annotations-snapshots/*/ | head -1)   # the snapshot just written
+mkdir -p "$SNAP/issues" && cp -R .qa/issues/. "$SNAP/issues/"
+```
+
+If the copy fails, surface it as a one-line **Warning** under the Phase B report — do not abort (the run's findings are already in `.qa/issues/`; this only affects future-session recovery).

@@ -9,6 +9,7 @@ Focus: every paired action (in/out, up/down, on/off) must be an exact inverse on
 - **Find the dropped side-effect** — fee charged on entry but not on exit, flag set but never cleared, hook fired one way only.
 - **Exploit order asymmetry** — A-then-B allowed, B-then-A reaches a state the pair never anticipated.
 - **Round each direction** — entry rounds down and exit rounds down too → value leaks every cycle.
+- **Fill the branch matrix** — for a handler over an `Option`/enum input × a stored lifecycle state, tabulate *every* (input-variant × stored-state) cell, not just the happy one. A guard proven for `Some`/`Pending` is **not** proven for its complement `None`/`PartiallyDone`. The classic miss: a `None`/default input arriving on an *already-advanced* state skips the per-step bound and re-applies the full effect (e.g. re-executes the whole amount on a partially-filled order, re-marking it terminal).
 
 ## Tells (where it hides)
 deposit/withdraw, mint/burn, borrow/repay, wrap/unwrap, add/remove, open/close, increment/decrement pairs.

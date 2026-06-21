@@ -115,6 +115,10 @@ Within `<scope>`:
 
 **Trace call-graphs into out-of-scope dependencies.** When an in-scope entry point reaches into a library, inherited base contract, helper module, or other out-of-scope file, follow the call. Bugs concentrate at the seam between in-scope code and what it delegates to; the assumption "in-scope code consumes this safely" often fails on inspection. The out-of-scope file does not become a target on its own (it is not what the user asked you to review), but the *in-scope behavior that depends on it* is — formulate the target around the in-scope flow and let the bug-finder check what happens on the dependency side. Place a note in the target description naming the dependency so the bug-finder knows to follow.
 
+**Follow the value, not just the diff.** When the scope is defined by a *set of changes* (a diff, a pull request, a changed-files list), a file can look untouched or only trivially touched and still sit on a value path the change activates. For any in-scope code that **moves or accounts value** — transfers, mints/burns, fees, rewards, dividends, balances, allocations, supply totals, or the creation/cleanup/teardown of any tracked resource — trace the value to where it is actually settled, distributed, or torn down, **including through unchanged callees**, and formulate a target on that end-to-end value flow. The unchanged callee does not become its own target, but the value flow that now depends on it does. A change-defined scope is the *seed* of the review, not its boundary.
+
+**Surface size never sets review depth.** How small or cosmetic a change *looks* — a rename, a log-level tweak, a formatting pass, a comment edit, a one-line change — tells you nothing about whether the behavior around it needs review. Only what the code *does* decides that. Never let "the change is tiny / cosmetic" stand in for "the behavior is safe": a value-handling file earns a target because of what it does, no matter how little of it changed.
+
 For each finding, ask: *what is the user-visible or system-level behavior this code implements?* That answer is the candidate target.
 
 **Classify against the threat taxonomy.** As you investigate, run the system through the taxonomy's three axes (and the Solidity profiles, if applicable):
@@ -136,7 +140,7 @@ The annotation grammar (`reviewed` / `todo` / `risk` / `issue` forms and their s
 - **Every `risk`** → one re-evaluation target per risk, citing `<file>:<line>`. Suppress only on exact `<file>:<line>` match in an existing target. Scenario-name match does **not** suppress.
 - **Files with zero annotations** touching entry points / privilege checks / state hotspots → emit a target.
 - **Checked targets with no matching `reviewed` annotations** → re-review target.
-- **`reviewed` carrying `[crit-hypothesis: discharged]`** → do **NOT** re-target it. The orchestrator's Step-2 discharge-recheck gate owns these (it spawns the second bug-finder directly); re-emitting them as explorer targets would double-handle and risk a non-terminating loop. The terminal tags `[crit-hypothesis: re-verified]` (held) and `[crit-hypothesis: refuted]` (overturned, issue filed) mean the second pass already ran — leave them too.
+- **`reviewed` carrying `[crit-hypothesis: discharged]`** → do **NOT** re-target it. The orchestrator's Step-2 discharge-recheck gate owns these (it spawns the second bug-finder directly); re-emitting them as explorer targets would double-handle and risk a non-terminating loop. The three terminal tags — `[crit-hypothesis: re-verified]` (held), `[crit-hypothesis: refuted]` (overturned, issue filed), and `[crit-hypothesis: partially-refuted]` (some sub-claims held, at least one overturned and an issue filed) — mean the second pass already ran. Leave all three.
 
 **Before printing the final line:** grep `@qa-review: risk` and `@qa-review: todo` in scope. Every match must be quoted by `<file>:<line>` in an existing or just-appended target, or you missed it.
 
@@ -205,6 +209,8 @@ Keep group names and target names short and unique — bug-finders will use the 
 
 **Named hypotheses bind the bug-finder.** When you have a concrete suspicion about a specific behavior, phrase it as a *question to verify* (not as a found bug — you don't find bugs, you point at where to look). The bug-finder then owes you either an issue file confirming the hypothesis or a `@qa-review: reviewed` with a citation showing the specific guard that disproves it.
 
+**Don't pre-narrow a value target to one axis.** When a target touches value, frame it by the **value behavior**, not by the single mechanism that happened to change. A group named only for one narrow concern (one accounting field, one metering dimension, one gas/cost axis) silently tells the bug-finder to review just that axis and skip the rest — so a value-conservation, authorization, or asymmetry bug in the same code goes unlooked. Name the value flow; the bug-finder's full lens sweep then decides which axes bite. (Example of the trap: framing a payment-handling component as only "cost-metering correctness" when the live question is also whether funds can be stranded or double-moved.)
+
 **Tag critical hypotheses.** When a named hypothesis is about **value movement** (priority 1) or **authorization** (priority 2) — i.e. a wrong "safe" answer means lost funds or a broken privilege boundary — append the literal tag `[critical-hypothesis]` to that numbered target line. This marks it for the orchestrator's Step-2 discharge-recheck gate: if a bug-finder discharges it "safe" instead of filing an issue, a second independent bug-finder re-attacks that verdict. Tag deliberately — only genuine money/auth hypotheses, not every dimension prompt — so the recheck budget lands where a false negative is catastrophic. Example: `2. Request field malleability — is any caller-supplied field consumed outside the authenticated payload (e.g. a quantity or discount the handler defaults when it is absent) and thus malleable to apply the operation more than once? [critical-hypothesis]`
 
 - Good (suspicion-shaped): *"does function X silently catch reverts and return 0?"*, *"is metadata Y bound to the signed hash?"*, *"do boundary-second checkpoints qualify for the previous snapshot?"*
@@ -230,6 +236,7 @@ It lists every source file in scope that lacks a `@qa-review-file:` line (it che
 
 1. **The file carries no reviewable logic** (barrel, types-only, thin facade, generated, test, test-support, trivial delegation) → stamp it now with *why no review is needed*:
    `// @qa-review-file: <category>: <why no review needed>`
+   **Never apply case 1 to a file that moves or accounts value** (transfers, mints/burns, fees, rewards, dividends, balances, allocations, supply totals, tracked-resource lifecycle) on the grounds that the *change* was cosmetic (log-level, rename, formatting, comment-only). "The diff is trivial" is not "the behavior needs no review" — if the file does value work, it is case 3 (target it), no matter how small the change.
 2. **The file carries reviewable logic and its targets are already reviewed** — a target in `.qa/targets.md` covers its behavior, that group is `- [x]`, and the bug-finders' function-level `@qa-review:` lines are present in the file with no open `todo` → stamp it with the *risks/attacks checked* (synthesised from those function-level lines):
    `// @qa-review-file: checked: <short list of risk/attack classes verified>`
 3. **The file carries reviewable logic but no target covers it yet, or its target is not yet reviewed** → this is a **discovered gap**, not a file to stamp. Formulate the missing target now (append it via step 7) and **leave the file unannotated**. Because you just created a target, you will return `New target groups` (not `No new targets`), and this file will be certified on a later pass after its bug-finder runs.
@@ -238,6 +245,7 @@ If every still-unannotated file fell into case 1 or 2, re-run the script to conf
 
 Two cautions:
 - **"No review needed" must be defensible.** When in doubt, treat the file as case 3 (target it) rather than waving it through — a wrong "no review needed" buries a live function, the exact failure this gate exists to stop.
+- **A value-handling file is never "cosmetic".** A stamp like *"log-level change only — no behavioral effect"* on a file that withdraws / transfers / mints / settles / distributes / accounts value is the canonical buried-logic failure: the review certified the file without ever walking the value path. Such a file is always case 3 until its value behavior has actually been targeted and reviewed by a bug-finder.
 - **Use the language's comment syntax** (`#`, `--`, `;`, `//`, `<!-- -->`), in the file's top comment block.
 
 ## Output
@@ -270,6 +278,7 @@ The most-often missed:
 - [ ] Every `@qa-review: risk` / `todo` in scope is quoted by `<file>:<line>` in some target (verified by grep, not memory).
 - [ ] **`@qa-review-file:` gate clean (only required when returning `No new targets`)** — ran `validate-annotations.sh <scope>` and it reports **zero** unannotated files; every source file in scope carries exactly one top-of-file `@qa-review-file:` line you placed (and no other agent).
 - [ ] **No pre-emptive stamps** — you did not stamp any file you targeted in this same pass; every `@qa-review-file:` line you placed is on either a no-logic file or a file whose targets are already `- [x]` and reviewed by bug-finders.
-- [ ] **No "no review needed" hides logic** — every "why no review needed" stamp is on a file that genuinely has no reviewable logic; any file with branching/state/validation/secret-handling/an exported worker was targeted and reviewed before being stamped.
+- [ ] **No "no review needed" hides logic** — every "why no review needed" stamp is on a file that genuinely has no reviewable logic; any file with branching/state/validation/secret-handling/an exported worker was targeted and reviewed before being stamped. In particular, **no value-handling file (moves or accounts value) was waved through on cosmetic-diff grounds** (log-level, rename, formatting) — it was targeted because of what it does.
+- [ ] **Value flows followed past the diff** — for every in-scope change that moves or accounts value, the value was traced to where it is settled/distributed/torn down (through unchanged callees) and that end-to-end flow is a target.
 - [ ] Tickets created if blocked (`human-*`) or knowledge base is thin (`tw-*`).
 - [ ] Final stdout line is exactly `No new targets` or `New target groups: <G> (<T> targets)`, with nothing after it.

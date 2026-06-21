@@ -34,6 +34,13 @@ The markers are a **depth proxy**: a reviewed file with zero markers was skimmed
 
 **Orchestrator duty.** When a step's VERIFY says to count markers (find-bugs Step 2), read each returning agent's **Reasoning-markers recap** (the canonical per-file marker list each bug-finder/explorer ends its output with), grep it for `[Feynman:`, `[Socratic:`, and `[Inversion:`, and report the total count to the user. Record a **workflow warning** for any reviewed file — a file the agent annotated with `@qa-review`, or any recap line — that carries zero markers, and for any agent that returned no recap at all. The warning **surfaces** a shallow pass; it does **not** STOP the run. The orchestrator never emits markers itself (it does not review code) and never fabricates them on an agent's behalf.
 
+## Workflow warnings must survive a session resume
+
+A long run spans several sessions (compaction continuations). A warning computed in an early session (e.g. the Step-2 marker tally) is **lost** if the final report is written in a later session that no longer has the earlier session's working context — the deliverable then silently omits it. To prevent this, **every workflow warning MUST be persisted the moment it is recorded**, not held only in conversation:
+
+- Append each warning as one line to **`.qa/tmp/run-warnings.md`** (create it if absent). `.qa/tmp/` is regenerable run scratch — it does not violate the `.qa/` invariant (which forbids regenerable state only outside `tmp/`). Format: `- <step> | <warning>` (e.g. `- step2-markers | 0 Feynman/Socratic/Inversion markers across 155 bug-finder recaps — possible shallow pass`).
+- The step that compiles the final report **MUST read `.qa/tmp/run-warnings.md`** and surface **every** line in it, regardless of which session produced it. A warning may never be downgraded to "computed in a prior session, cannot re-tally" — the persisted line is the source of truth and is reported verbatim.
+
 ## Skill-specific authority
 
 This file is the floor. An individual SKILL.md may grant the orchestrator narrow, explicit extra permissions — e.g. flipping specific checkboxes in a plan, or owning the infrastructure lifecycle for a run. Those additions live in that skill and never relax the rules above.

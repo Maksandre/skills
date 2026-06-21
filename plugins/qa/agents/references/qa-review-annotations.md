@@ -40,7 +40,12 @@ A filed bug is verified four more times (poc-writer, skeptic, advocate, assessor
   ```
   // @qa-review: reviewed — request field malleability — [crit-hypothesis: discharged] the quantity field is outside the signed token, but the per-step bound at L<NN> runs in BOTH branches: when present it is checked against the remaining allowance, and when absent the request is rejected earlier at L<MM> (field-required guard); no absent-field-on-already-advanced path reaches the effect.
   ```
-- **Orchestrator** (find-bugs Step-2 discharge-recheck gate) greps the `@qa-review: reviewed` lines for `[crit-hypothesis: discharged]` and spawns a second, independent bug-finder to refute it. That re-checker resolves it to one of **two terminal tags, always rewriting `discharged` off the reviewed line**: `[crit-hypothesis: refuted]` if it found the bypass (it also files an issue), or `[crit-hypothesis: re-verified]` if the discharge held. Both are terminal — never rechecked again. The gate's exit condition is that **no reviewed line still says `discharged`**, so the re-checker must never leave the tag behind (a filed issue with the tag left in place would loop the gate forever). The explorer must not re-target any of these tags (see "How the explorer mines annotations").
+- **Orchestrator** (find-bugs Step-2 discharge-recheck gate) greps the `@qa-review: reviewed` lines for `[crit-hypothesis: discharged]` and spawns a second, independent bug-finder to refute it. That re-checker resolves it to one of **three terminal tags, always rewriting `discharged` off the reviewed line**:
+  - `[crit-hypothesis: re-verified]` — the discharge held on every sub-claim. No issue filed.
+  - `[crit-hypothesis: refuted]` — the discharge was wrong; the re-checker found the bypass and **files an issue**.
+  - `[crit-hypothesis: partially-refuted]` — the discharge was a **mixed verdict**: some sub-claims held but at least one was overturned. The re-checker files an issue for the overturned part and appends its id (e.g. `[crit-hypothesis: partially-refuted] → bug-<id>`). Use this whenever the recheck neither fully holds nor fully collapses — it is the terminal tag for the common "narrow facts re-verified, broad claim refuted" outcome, so the re-checker is never forced to leave `discharged` in place just because the result wasn't binary.
+
+  All three are terminal — never rechecked again. The gate's exit condition is that **no reviewed line still says `discharged`**, so the re-checker must never leave the tag behind (a filed issue with the tag left in place would loop the gate forever). The explorer must not re-target any of these tags (see "How the explorer mines annotations").
 
 ## The file-level annotation: `@qa-review-file:` (explorer-owned)
 
@@ -72,6 +77,7 @@ A single `@qa-review-file:` line at the **top of the file** — the first commen
 
 - **Only the explorer writes it.** Bug-finders write the four function-level forms and **MUST NOT** add, move, edit, or delete a `@qa-review-file:` line. A bug-finder that reaches a file with no `@qa-review-file:` line treats it as an explorer-not-yet-done signal, not something it fixes.
 - **"No review needed" must be defensible.** A file with real branching, state mutation, validation, credential/secret handling, arithmetic, or any exported function that *does work* does **not** get a "why no review needed" comment — it must actually be reviewed (targeted → bug-finder → then stamped with the risks/attacks checked). Mislabelling a live file as needing no review silently buries it — exactly the failure this annotation exists to prevent.
+- **A value-handling file is never waved through on cosmetic-diff grounds.** If the file moves or accounts value (transfers, mints/burns, fees, rewards, dividends, balances, allocations, supply totals, tracked-resource lifecycle), the *size or triviality of its change* (log-level tweak, rename, formatting, comment-only) is **not** a reason to stamp it "no review needed / no behavioral effect." Such a file must be targeted and reviewed for its value behavior before it can be stamped — the cosmetic look of a diff says nothing about the safety of the value path underneath it.
 - **Exactly one line per source file in scope, by run's end.** `validate-annotations.sh <scope>` lists every file still missing it; the explorer's terminal pass is not finished until that list is empty.
 
 ### How the explorer mines `@qa-review-file:` on later runs
@@ -103,7 +109,7 @@ The explorer greps the codebase within scope for `@qa-review:` and uses the anno
 - **Every `risk` → one re-evaluation target**, citing its `<file>:<line>`. Suppress only on exact `<file>:<line>` match. Scenario-name match does **not** suppress.
 - A file with zero annotations that touches an entry point, privilege check, or state-mutation hotspot is treated as never-reviewed — formulate a target that forces its review.
 - A target marked checked in `.qa/targets.md` whose supporting code carries no `reviewed` annotations for that target is a suspicious coverage claim — emit a re-review target.
-- A `reviewed` tagged `[crit-hypothesis: discharged]` is **not** an explorer re-target — the orchestrator's discharge-recheck gate owns it. `[crit-hypothesis: re-verified]` (held) and `[crit-hypothesis: refuted]` (overturned, issue filed) are terminal. Leave all three alone.
+- A `reviewed` tagged `[crit-hypothesis: discharged]` is **not** an explorer re-target — the orchestrator's discharge-recheck gate owns it. The terminal tags `[crit-hypothesis: re-verified]` (held), `[crit-hypothesis: refuted]` (overturned, issue filed), and `[crit-hypothesis: partially-refuted]` (mixed verdict, issue filed for the overturned part) mean the recheck already ran. Leave `discharged` and all three terminal tags alone.
 
 ## How the assessor updates annotations
 

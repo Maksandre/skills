@@ -132,7 +132,7 @@ These session variables are referenced throughout the workflow. Resolve them onc
 - **`{{INFRA_STATUS}}`** — set in the Step 4 pre-loop. Either `"live runtime RUNNING via .qa/scripts/run.sh — endpoint: <url>; healthcheck OK"` or `"no live runtime — L2 runs in-process on this project"`. Lifetime: Step 4 and Step 5.
 - **`{{GROUP_BLOCK_FROM_TARGETS.MD}}`** — per bug-finder spawn. The verbatim group block from `.qa/targets.md`: one `- [ ] Group: …` line plus its indented numbered items. Lifetime: one bug-finder invocation.
 - **`{{ISSUE_PATH_FROM_QUERY}}`** — per poc-writer / adversary (skeptic, advocate) / assessor spawn. One line of `scripts/query-issues.sh` output (a path under `.qa/issues/`). Lifetime: one agent invocation. `{{ISSUE_STEM}}` is the same path's filename without `.md`, used to build the `.qa/tmp/assessment/<stem>.{skeptic,advocate}.md` report paths in Step 5.
-- **`{{EXEC_MODE}}`** — per poc-writer spawn (Step 4). Either `shared` (siblings may share the live runtime — use unique IDs, no global runtime mutations) or `exclusive` (this poc-writer runs alone — global runtime mutations permitted). Decided by the lane that dispatched the agent (Step 4 Pre-loop D / Iteration). Lifetime: one poc-writer invocation.
+- **`{{EXEC_MODE}}`** — per poc-writer spawn (Step 4). Either `shared` (siblings may share the live runtime — use unique IDs; global mutations allowed only inside an isolated in-process harness, never against the shared live runtime) or `exclusive` (this poc-writer runs alone — global mutation of the live runtime permitted). Decided by the lane that dispatched the agent (Step 4 Pre-loop D / Iteration). Lifetime: one poc-writer invocation.
 
 ## Orchestrator Rules
 
@@ -216,7 +216,7 @@ Your target group is:
 
 - [ ] There are no uncovered targets under the scope (every `- [ ] Group: …` line in `.qa/targets.md` is now `- [x]`).
 - [ ] **Annotation-coverage gate clean.** This runs only after the loop exits on `No new targets` (the explorer's terminal pass). Run `scripts/validate-annotations.sh {{SCOPE}}` from the project root. It **MUST** report zero unannotated files (exit 0) — every source file in scope carries a terminal `@qa-review-file:` line placed by the explorer once that file was genuinely done. If it lists any file, the explorer exited early in violation of its contract: re-spawn the explorer (same prompt) so it certifies the remaining files (or discovers they still need targets — in which case the loop continues), then re-run the gate. Do **not** proceed to Step 3 while the gate is dirty.
-- [ ] **Reasoning markers counted.** Read each `bug-finder`'s **Reasoning-markers recap** (and the `explorer`'s in-narration markers), grep for `[Feynman:`, `[Socratic:`, and `[Inversion:`, and report the total marker count to the user. For each reviewed file (a file an agent annotated with `@qa-review`, or any recap line) that carries **zero** markers — and for any bug-finder that returned no recap — record a **workflow warning** naming the file and the agent: a zero-marker reviewed file is a shallow pass. This warning is surfaced in the Step 6 report; it does **not** STOP the run. (Full duty in `../../references/orchestrator-contract.md` → "Reasoning markers".)
+- [ ] **Reasoning markers counted, and zero-marker agents re-spawned once.** Read each `bug-finder`'s **Reasoning-markers recap** (and the `explorer`'s in-narration markers), grep for `[Feynman:`, `[Socratic:`, and `[Inversion:`, and report the total marker count to the user. A bug-finder that returned **no recap** or **zero markers** is treated as not-yet-complete: **re-spawn it once** (same group block) with the explicit instruction to emit the markers its recap requires — do not silently accept a zero-marker batch. If after the re-spawn a reviewed file (a file an agent annotated with `@qa-review`, or any recap line) still carries **zero** markers, record a **workflow warning** naming the file and the agent (a zero-marker reviewed file is a shallow pass). **Persist every such warning by appending it to `.qa/tmp/run-warnings.md`** (one line per warning) so a later session that compiles the report still surfaces it — never hold a warning only in conversation. This does **not** STOP the run. (Full duty in `../../references/orchestrator-contract.md` → "Reasoning markers" and "Workflow warnings must survive a session resume".)
 
 ## Step 2.5: Critical-hypothesis discharge recheck
 
@@ -235,19 +235,20 @@ Discharged verdict (file:line + the full reviewed annotation):
 Original target:
 {{TARGET_LINE_FROM_TARGETS.MD}}
 
-Do NOT trust the cited guard. Re-derive it: complete the full branch matrix (every optional/nullable or enum input × every stored lifecycle state), trace every caller-supplied field that sits OUTSIDE the signed/authenticated payload through its default/absent branch, and walk the COMPLEMENT of whatever branch the cited guard sits inside. Then do exactly ONE of:
-- Bypass exists (the discharge was wrong) → file an issue under .qa/issues/<severity>/ as normal, AND edit the source annotation: change its tag [crit-hypothesis: discharged] -> [crit-hypothesis: refuted] and append "-> <filed issue id>" so the overturned "safe" verdict is visible. This is terminal.
-- Discharge genuinely holds → edit the source annotation, changing the tag [crit-hypothesis: discharged] -> [crit-hypothesis: re-verified] (keep the rest of the line). This is terminal.
+Do NOT trust the cited guard. Re-derive it: complete the full branch matrix (every optional/nullable or enum input × every stored lifecycle state), trace every caller-supplied field that sits OUTSIDE the signed/authenticated payload through its default/absent branch, and walk the COMPLEMENT of whatever branch the cited guard sits inside. A discharge usually bundles several sub-claims; evaluate EACH, then do exactly ONE of:
+- Bypass exists on every relevant branch (the discharge was wrong) → file an issue under .qa/issues/<severity>/ as normal, AND edit the source annotation: change its tag [crit-hypothesis: discharged] -> [crit-hypothesis: refuted] and append "-> <filed issue id>". This is terminal.
+- Discharge genuinely holds on every sub-claim → edit the source annotation, changing the tag [crit-hypothesis: discharged] -> [crit-hypothesis: re-verified] (keep the rest of the line). This is terminal.
+- MIXED verdict — some sub-claims hold but at least one is overturned (e.g. the narrow facts re-verify but a broader claim is refuted on one vector) → file an issue for the overturned part, AND change the tag [crit-hypothesis: discharged] -> [crit-hypothesis: partially-refuted] and append "-> <filed issue id>". This is terminal. Use it whenever the result is neither a clean hold nor a clean collapse — do NOT default back to leaving "discharged" in place because the outcome wasn't binary.
 
-In BOTH outcomes you MUST rewrite the [crit-hypothesis: discharged] tag off the @qa-review: reviewed line — "refuted" if you filed an issue, "re-verified" if it held. The gate's exit condition is "no reviewed line still says discharged", so a recheck that files an issue but leaves the tag in place loops forever. Also do NOT reproduce the literal bracketed token [crit-hypothesis: discharged] anywhere in a prose note (refer to it as "the prior discharge") — the bracketed token must survive only as the live tag you just rewrote.
+In ALL THREE outcomes you MUST rewrite the [crit-hypothesis: discharged] tag off the @qa-review: reviewed line — to "refuted", "partially-refuted", or "re-verified". The gate's exit condition is "no reviewed line still says discharged", so a recheck that leaves the tag in place (e.g. on a mixed verdict it didn't know how to record) loops forever. Also do NOT reproduce the literal bracketed token [crit-hypothesis: discharged] anywhere in a prose note (refer to it as "the prior discharge") — the bracketed token must survive only as the live terminal tag you just rewrote.
 ```
 
 Where `{{DISCHARGE_ANNOTATION}}` is the grep hit (the `file:line` plus the full `@qa-review: reviewed … [crit-hypothesis: discharged] …` line) and `{{TARGET_LINE_FROM_TARGETS.MD}}` is the matching `[critical-hypothesis]` target block.
 
-3. When a batch returns, re-run the sub-step 1 grep and spawn the next batch until none remain. A reviewed line that **still** carries `[crit-hypothesis: discharged]` after its agent returned means the recheck failed to apply its terminal rewrite (neither `refuted` nor `re-verified`) — re-spawn it **once**; if it still does not resolve, create `.qa/tickets/human-<timestamp>.md` and continue. (Because both successful outcomes now rewrite the tag off the reviewed line, a lingering `discharged` is an unambiguous "recheck didn't finish" — never an "issue was filed but the tag was left behind.") Issues newly filed here flow into Step 4 (POC) and Step 5 (assessment) like any other.
+3. When a batch returns, re-run the sub-step 1 grep and spawn the next batch until none remain. A reviewed line that **still** carries `[crit-hypothesis: discharged]` after its agent returned means the recheck failed to apply its terminal rewrite (none of `refuted` / `partially-refuted` / `re-verified`) — re-spawn it **once**; if it still does not resolve, create `.qa/tickets/human-<timestamp>.md` and continue. (Because all three terminal outcomes rewrite the tag off the reviewed line, a lingering `discharged` is an unambiguous "recheck didn't finish" — never an "issue was filed but the tag was left behind," and never a "mixed verdict it couldn't record.") Issues newly filed here flow into Step 4 (POC) and Step 5 (assessment) like any other.
 
 **VERIFY** (after the loop):
-- [ ] `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` returns empty — every critical-hypothesis discharge is now terminal: `[crit-hypothesis: refuted]` (a bug was filed) or `[crit-hypothesis: re-verified]` (it held). No reviewed line still says `discharged`.
+- [ ] `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` returns empty — every critical-hypothesis discharge is now terminal: `[crit-hypothesis: refuted]` (bypass found, bug filed), `[crit-hypothesis: partially-refuted]` (mixed verdict, bug filed for the overturned part), or `[crit-hypothesis: re-verified]` (it held). No reviewed line still says `discharged`.
 
 ## Step 3: Complex Bug Correlation
 
@@ -332,21 +333,22 @@ The runtime stays up through Step 4 and Step 5. The orchestrator stops it after 
 
 ### Pre-loop D: how to classify an issue as runtime-exclusive
 
-Most poc-writers are safe to run in parallel: L1 tests run in-process with isolated mock state, and live-runtime L2 tests sharing the runtime are kept from colliding by the unique-ID isolation directive. But some bugs can only be reproduced by a **global, non-isolatable mutation of the shared live runtime** — and unique IDs cannot protect siblings from those. If two such tests (or one such test and any other live-runtime L2 test) run at once, they corrupt each other and produce false results. These must run **alone**.
+Exclusivity protects exactly **one** resource: the single shared **live** runtime instance. Most poc-writers are safe to run in parallel: L1 tests run in-process with isolated mock state, and live-runtime L2 tests are kept from colliding by the unique-ID isolation directive. Crucially, **any test that runs in-process (`cargo test` — L1, an in-process L2, or the L2-fallback) executes in its own OS process with its own `TestExternalities` genesis, shares nothing, and is always parallel-safe** — even when it performs a migration, `on_runtime_upgrade`, multi-day clock advance, mass-prune, or global-param change *inside that isolated harness*. So a bug being "a migration bug" or "a global-param bug" does **not** make it exclusive. Only a proof that **globally mutates the shared live runtime** is exclusive — two such tests (or one of them and any other live-runtime test) corrupt each other and must run **alone**.
 
-Classify a suspected issue as **runtime-exclusive** when reproducing it through the live runtime would require any of:
+Classify a suspected issue as **runtime-exclusive** only when its proof will both (a) run against the shared **live** runtime and (b) globally mutate it — i.e. a global mutation the live node *will* apply and every caller observes:
 
-- a runtime/chain **upgrade** or **migration** (`on_runtime_upgrade`, storage-version bumps, spec-version changes, genesis/storage migrations);
-- a **global parameter or governance/sudo change** that alters shared runtime config for all callers;
 - **chain control** that affects everyone: halt/pause/emergency-stop, restart, fork, re-org, finalization or block-production control;
-- **advancing shared time/blocks** in a way other in-flight tests would observe.
+- a **global parameter or governance/sudo change**, or a pallet enable/disable, that alters shared runtime config for all callers **and is applied against the live node**;
+- an **unsigned / global write** (e.g. a drand pulse) committed to the live runtime that siblings would read back.
 
-To classify, read the issue's `feature` label, `file:` paths, and "Code Path"/body for those signals. **Also honor an explicit hint**: if the issue frontmatter carries `runtime_exclusive: true` (set by a bug-finder, or by a prior poc-writer that hit this wall), treat it as exclusive regardless of keywords.
+**Do NOT classify these as exclusive — they are parallel-safe:** any bug whose repro requires a **migration / `on_runtime_upgrade` / storage-version or spec-version bump / controlled genesis / advancing time by epochs or days / mass storage prune**. A running Aura node cannot be upgraded or fast-forwarded, so these *physically cannot run on the live node* — the poc-writer is forced into the isolated in-process L2-fallback (own process, own genesis), which shares nothing. The very signals that look "global" here are what guarantee the test never touches the shared runtime.
+
+To classify, read the issue's `feature` label, `file:` paths, and "Code Path"/body. **Honor an explicit hint**: if the issue frontmatter carries `runtime_exclusive: true` (set by a bug-finder, or by a prior poc-writer that hit this wall), treat it as exclusive regardless.
 
 Two rules:
 
 - **This classification only applies when a live runtime is up.** If `{{L2_LAYER}}` runs in-process (`{{INFRA_STATUS}}` says no live runtime), there is no shared runtime — every issue is parallel-safe and the exclusive lane stays empty.
-- **When unsure, classify exclusive.** A false-exclusive only costs a little parallelism; a false-shared corrupts sibling tests.
+- **When unsure, default to shared — the poc-writer is the authority, not your up-front guess.** The orchestrator cannot reliably predict which layer a bug lands on; many "global"-looking bugs drop to the in-process fallback and never touch the live node. The fail-safe makes optimistic parallelism cheap: a shared-mode poc-writer is **forbidden** from globally mutating the live runtime, so if its proof genuinely needs that it sets `runtime_exclusive: true`, leaves the issue `suspected`, and stops **before** mutating — re-queuing itself to the exclusive lane. A misclassification therefore costs one wasted attempt, never a corrupted sibling. Reserve the exclusive pre-seed for the unambiguous live-mutating signals above (especially chain control) and for `runtime_exclusive: true` hints.
 
 ### Iteration
 
@@ -385,10 +387,10 @@ For test isolation (parallel poc-writers may share the same live runtime): use u
 
 Where `{{EXEC_MODE}}` is one of:
 
-- `shared` — siblings may be running against the same live runtime. Use unique IDs; do **not** perform any global runtime mutation (upgrade, migration, global-param/governance change, halt/restart, shared-clock advance).
-- `exclusive` — you are the only poc-writer using the live runtime; global runtime mutations are permitted because no sibling can be corrupted.
+- `shared` — siblings may be running against the same live runtime. Use unique IDs for any live-runtime entity your test creates. You **may** freely run a migration, `on_runtime_upgrade`, time-advance, mass-prune, or global-param change **inside an isolated in-process harness** (`cargo test` — the L2-fallback or any in-process layer), because that process shares nothing. You **must not** perform a global mutation against the **shared live runtime** (an upgrade/migration/global-param/governance/halt/restart/shared-clock advance applied to the running node). If your proof genuinely needs that, set `runtime_exclusive: true`, leave the issue `suspected`, and stop — the next query routes it to the exclusive lane.
+- `exclusive` — you are the only poc-writer in flight; a global mutation of the **live** runtime is permitted because no sibling can be corrupted.
 
-The poc-writer may move the issue file between severity subdirs (e.g. to `invalid/` if can't-reproduce, or to a different severity dir if it corrected the severity) — that is expected. A `shared`-mode poc-writer that discovers its bug genuinely needs a global runtime mutation sets `runtime_exclusive: true` on the issue and leaves it `suspected`; the next query re-classifies it into the exclusive lane.
+The poc-writer may move the issue file between severity subdirs (e.g. to `invalid/` if can't-reproduce, or to a different severity dir if it corrected the severity) — that is expected. A `shared`-mode poc-writer that discovers its bug genuinely needs a global mutation **of the live runtime** (not one it can stage inside an isolated in-process harness) sets `runtime_exclusive: true` on the issue and leaves it `suspected`; the next query re-classifies it into the exclusive lane.
 
 **LOOP EXIT:** `scripts/query-issues.sh suspected {{SEVERITIES}}` returns empty output **and** no poc-writer is in flight.
 
@@ -505,6 +507,7 @@ This step has two phases: **VERIFY** completeness across all issues, then **REPO
 - [ ] Allowed final statuses are exactly: `can't-reproduce`, `known`, `confirmed`, `challenged`, `out-of-scope`. Any other status is an error.
 - [ ] Every issue with `status: confirmed` has a non-empty `poc:` field pointing to a test file in the project's codebase.
 - [ ] **No orphaned confirmed/known finding.** Every id from step 4 has a live issue file, a report successor, or a written `superseded-by`/`still-open` disposition. An undispositioned orphan **STOPS** the run — report the id(s) and the annotations that reference them.
+- [ ] **Critical-hypothesis gate still closed (fail-closed, re-checked here).** Re-run `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` — it **MUST** be empty. The Step-2.5 gate is re-verified at the end of the run because the annotated source is about to be snapshotted (Step 6.5): a lingering `discharged` tag would ship a non-terminal "safe" verdict in the deliverable. If any hit remains, run its Step-2.5 recheck now (or, if a session boundary lost the context, create `.qa/tickets/human-<timestamp>.md`) and **STOP** — do not snapshot or report a `discharged` tag.
 - [ ] If any condition above fails, report the specific issue file(s) and **STOP** — do not proceed to Phase B.
 
 ### Phase B — Report
@@ -519,9 +522,10 @@ Only enter this phase if every VERIFY condition above passed. You **MUST** tell 
   - `challenged` — rejected findings with brief reason
   - `out-of-scope` — real bugs whose buggy code and effect both lie outside the user-specified scope (list informationally; severity reflects real impact)
   - `can't-reproduce` — could not be proven with POC
+- **Validation level — flag every finding that skipped the Step-5 debate.** A finding whose severity fell outside `{{SEVERITIES}}` (e.g. a `low` when only `critical,high,medium` were processed), or that a single poc-writer down-rated without the skeptic/advocate/assessor pass, is **not adversarially assessed**. List such findings under an explicit **"reproduced — single-reviewer, not adversarially assessed"** heading, separate from `confirmed`. Never present an un-debated finding as a peer of a confirmed one (no implied likelihood it didn't earn) — the reader must be able to tell, at a glance, which findings carry arbiter sign-off and which carry one reviewer's word.
 - **Human tickets**: any tickets in `.qa/tickets/human-*.md` needing attention.
 - **Knowledge updates**: which tech-writer tickets were processed, which (if any) remain open.
-- **Warnings**: any uncovered targets from Step 2, the Step-2 reasoning-marker total and any zero-marker reviewed-file warnings, or any other warnings accumulated during the run.
+- **Warnings**: **read `.qa/tmp/run-warnings.md` (if it exists) and surface every line in it verbatim** — these are persisted across sessions precisely so a resumed run still reports them (a warning may **never** be downgraded to "computed in a prior session, cannot re-tally"). Add any uncovered targets from Step 2, the Step-2 reasoning-marker total and any zero-marker reviewed-file warnings, and any other warnings accumulated during the run.
 
 ## Step 6.5: Snapshot annotated files
 

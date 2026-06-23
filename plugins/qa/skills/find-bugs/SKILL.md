@@ -23,17 +23,17 @@ digraph qa_find_bugs {
 
     explorer       [shape=box     label="Step 2 (LOOP): spawn explorer\n(opus, foreground) with {{SCOPE}}"];
     expl_result    [shape=diamond label="explorer final line?"];
-    bug_finders    [shape=box     label="Spawn bug-finders for unchecked\ngroups (1 per group, any size) —\nPARALLEL foreground batch, max 10,\nWAIT for whole batch"];
-    mark_done      [shape=box     label="When batch returns:\nflip each group's - [ ] -> - [x]\nin .qa/targets.md"];
-    drained        [shape=diamond label="All bug-finders\nthis iteration done?"];
+    bug_finders    [shape=box     label="Spawn bug-finders for unchecked\ngroups (1 per group, any size) —\nROLLING BACKGROUND POOL, max 15,\nrefill 1 per completion"];
+    mark_done      [shape=box     label="As EACH bug-finder returns:\nflip its group - [ ] -> - [x],\nspawn 1 replacement (≤15)"];
+    drained        [shape=diamond label="Pool drained?\n(all bug-finders done,\nno unchecked groups left)"];
     verify2        [shape=box     label="VERIFY (Step 2):\nno uncovered targets,\nvalidate-annotations.sh clean,\nreasoning markers counted"];
 
     disch_recheck  [shape=box     label="Step 2.5: re-attack each\n[crit-hypothesis: discharged]\nwith a 2nd bug-finder\n(file issue + mark refuted,\nOR mark re-verified)"];
 
     correlator     [shape=box     label="Step 3: spawn explorer-complex\nonce (foreground) — same\nprompt-pointer pattern as other agents"];
     corr_result    [shape=diamond label="correlator final line?"];
-    corr_finders   [shape=box     label="Spawn bug-finders for new\ncomplex groups in .qa/targets.md —\nPARALLEL foreground batch, max 10,\nWAIT for whole batch"];
-    corr_mark      [shape=box     label="When batch returns:\nflip each group's - [ ] -> - [x]\nin .qa/targets.md"];
+    corr_finders   [shape=box     label="Spawn bug-finders for new\ncomplex groups in .qa/targets.md —\nROLLING BACKGROUND POOL, max 15,\nrefill 1 per completion"];
+    corr_mark      [shape=box     label="As EACH bug-finder returns:\nflip its group - [ ] -> - [x],\nspawn 1 replacement (≤15)"];
     corr_drained   [shape=diamond label="All bug-finders\nfor complex groups done?"];
     verify3        [shape=box     label="VERIFY (Step 3):\nall newly appended complex groups\nare - [x] in .qa/targets.md"];
 
@@ -69,14 +69,14 @@ digraph qa_find_bugs {
     expl_result -> verify2 [label="No new targets\n(LOOP EXIT)"];
     expl_result -> bug_finders [label="New target groups: <G> (<T> targets)"];
     bug_finders -> mark_done -> drained;
-    drained -> bug_finders [label="no — spawn next batch"];
+    drained -> bug_finders [label="no — refill 1 per completion"];
     drained -> explorer [label="yes — re-run explorer"];
 
     verify2 -> disch_recheck -> correlator -> corr_result;
     corr_result -> verify3 [label="No compound bugs found"];
     corr_result -> corr_finders [label="New complex target groups: <G>"];
     corr_finders -> corr_mark -> corr_drained;
-    corr_drained -> corr_finders [label="no — spawn next batch"];
+    corr_drained -> corr_finders [label="no — refill 1 per completion"];
     corr_drained -> verify3 [label="yes"];
 
     verify3 -> ask_sev -> decide_layers -> start_infra -> infra_ok;
@@ -185,14 +185,15 @@ The explorer's final line of output is contractually one of:
 - `No new targets` — **LOOP EXIT**. End the workflow here and proceed to Step 6 (Verify and Report). Do not run bug-finders, correlation, POC writing, investigation, or any later step, because there is nothing new to process.
 - `New target groups: <G> (<T> targets)` — `<G>` new groups (each containing one or more individual targets, total `<T>`) were appended to `.qa/targets.md`. Print this line to the user, then continue to sub-step 2.
 
-2. Spawn bug-finder agents for **unchecked target groups** in `.qa/targets.md` using a **PARALLEL** foreground batch. **The unit of work is a group, not an individual target.** A group is a top-level checkbox line of the form `- [ ] Group: <name> — …` followed by one or more indented numbered items. Skip groups whose checkbox is already `- [x]` — those were completed in a prior iteration.
+2. Spawn bug-finder agents for **unchecked target groups** in `.qa/targets.md` using a **rolling background pool** (see the Concurrency contract below). **The unit of work is a group, not an individual target.** A group is a top-level checkbox line of the form `- [ ] Group: <name> — …` followed by one or more indented numbered items. Skip groups whose checkbox is already `- [x]` — those were completed in a prior iteration.
 
    **Concurrency contract** (you **MUST** uphold every rule below):
-   - **INVARIANT** — `concurrent_agents ≤ 10` at every moment.
-   - **All bug-finders run in the FOREGROUND** — never pass `run_in_background: true`.
-   - **ON each batch** — in a single message, spawn `min(10, remaining_unchecked_groups)` bug-finders (one per unchecked group), then **WAIT** for the entire batch to return before doing anything else.
-   - **ON the batch returning** — flip each returned agent's group `- [ ]` → `- [x]` (see step 3). If unchecked groups remain, spawn the next batch of `min(10, remaining_unchecked_groups)`. Repeat until no unchecked groups remain.
-   - **ON rate-limit error from a spawn** — stop spawning new agents, let the current batch finish, report the limit hit, and **STOP**.
+   - **INVARIANT** — at most **15** bug-finders in flight at any moment.
+   - **Rolling pool, not fixed batches.** Keep the concurrency window full and refill it **one at a time the instant any single bug-finder finishes** — do **not** wait for a whole batch to drain before spawning more (that wastes every freed slot until the slowest agent in the batch returns). To get per-completion granularity you **MUST** spawn each bug-finder in the **background** (`run_in_background: true`); the harness re-invokes you when one returns. This is the **only** place find-bugs runs agents in the background — poc-writers (Step 4) and assessors (Step 5) stay foreground.
+   - **ON entry** — record an agent→group mapping (so a returning agent's group is known), then spawn `min(15, remaining_unchecked_groups)` background bug-finders, one per unchecked group, to fill the window.
+   - **ON each bug-finder returning** (the notification may report one or several at once — handle each): (a) flip its group `- [ ]` → `- [x]` (see step 3); (b) if any unchecked group remains, spawn exactly **one** new background bug-finder per just-returned agent (the next unchecked group), keeping the window at **≤15**. Never leave a freed slot idle while an unchecked group remains unspawned.
+   - **ON rate-limit error from a spawn** — stop spawning replacements, let the in-flight pool drain, report the limit hit, and **STOP**.
+   - **Barrier** — do **not** advance to re-running the explorer (sub-step 4) until the pool is fully drained: every spawned bug-finder has returned and every group is `- [x]`.
 
    For each group, spawn the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) and extract the **full block** from `.qa/targets.md`: the `- [ ] Group: …` line plus all of its indented numbered items, preserving their original indentation. Use this prompt template for each agent:
 
@@ -204,9 +205,9 @@ Your target group is:
 
    `{{GROUP_BLOCK_FROM_TARGETS.MD}}` is the verbatim group block — the `- [ ]` line and its indented numbered items.
 
-3. Once a batch returns, you **MUST**, for **each** bug-finder in that batch:
+3. As **each** bug-finder returns (do not wait for the others), you **MUST**:
    a. Mark its group as done in `.qa/targets.md` by flipping the group's checkbox from `- [ ]` to `- [x]` on the matching `Group: <name>` line. Match the line by its exact group label text (the part after `- [ ] `, e.g. `Group: collateral lifecycle — …`). Do **not** edit the indented numbered items underneath — only the group's checkbox flips. If the group line cannot be found, create `.qa/tickets/human-<timestamp>.md` noting the mismatch and continue.
-   b. After the whole batch is marked, if unchecked groups remain, spawn the next batch (sub-step 2) and **WAIT** for it. Repeat until no unchecked groups remain.
+   b. Immediately spawn one replacement bug-finder for the next unchecked group (keeping ≤15 in flight), per the Concurrency contract. Repeat until no unchecked groups remain **and** the pool is fully drained.
 
 4. Once every bug-finder spawned in this iteration has returned (and every corresponding group line in `.qa/targets.md` is `- [x]`), return to step 1 and spawn the explorer again to re-discover more targets.
 
@@ -224,7 +225,7 @@ A bug that gets *filed* is re-verified four more times (poc-writer, then the Ste
 
 1. Run `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` from the project root. The pattern is **anchored to the `@qa-review: reviewed` line on purpose**: a bare `grep "\[crit-hypothesis: discharged\]"` also matches free-form prose that merely *mentions* the tag (e.g. a recheck note `// — REFUTES the prior [crit-hypothesis: discharged]`), which would re-trigger this gate on already-resolved work. Each hit is a **live** `reviewed` line a bug-finder used to close a `[critical-hypothesis]` target (value-movement or authorization) without filing an issue. If there are **none** → skip to Step 3.
 
-2. For each discharged hypothesis, spawn the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) in an **adversarial recheck** pass, using the **same PARALLEL foreground-batch pattern as Step 2** (batches of `min(10, remaining)`, all foreground — never `run_in_background`; **WAIT** for each batch; **INVARIANT** `concurrent_agents ≤ 10`; stop on rate-limit and **STOP**). Prompt template per agent:
+2. For each discharged hypothesis, spawn the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) in an **adversarial recheck** pass, using the **same rolling background pool as Step 2** (≤15 in flight; spawn `min(15, remaining)` to fill the window, then refill **one per completion** via `run_in_background: true`; record the agent→hypothesis mapping; drain the pool fully before advancing; stop on rate-limit and **STOP**). Prompt template per agent:
 
 ```
 Adversarial discharge recheck. A prior bug-finder closed a CRITICAL (money/auth) hypothesis as SAFE without filing an issue. Your job is to REFUTE that discharge — assume it is wrong until you have re-proven it yourself.
@@ -245,7 +246,7 @@ In ALL THREE outcomes you MUST rewrite the [crit-hypothesis: discharged] tag off
 
 Where `{{DISCHARGE_ANNOTATION}}` is the grep hit (the `file:line` plus the full `@qa-review: reviewed … [crit-hypothesis: discharged] …` line) and `{{TARGET_LINE_FROM_TARGETS.MD}}` is the matching `[critical-hypothesis]` target block.
 
-3. When a batch returns, re-run the sub-step 1 grep and spawn the next batch until none remain. A reviewed line that **still** carries `[crit-hypothesis: discharged]` after its agent returned means the recheck failed to apply its terminal rewrite (none of `refuted` / `partially-refuted` / `re-verified`) — re-spawn it **once**; if it still does not resolve, create `.qa/tickets/human-<timestamp>.md` and continue. (Because all three terminal outcomes rewrite the tag off the reviewed line, a lingering `discharged` is an unambiguous "recheck didn't finish" — never an "issue was filed but the tag was left behind," and never a "mixed verdict it couldn't record.") Issues newly filed here flow into Step 4 (POC) and Step 5 (assessment) like any other.
+3. As each recheck returns, re-run the sub-step 1 grep and refill the pool (one replacement per completion, ≤15 in flight) until none remain and the pool is fully drained. A reviewed line that **still** carries `[crit-hypothesis: discharged]` after its agent returned means the recheck failed to apply its terminal rewrite (none of `refuted` / `partially-refuted` / `re-verified`) — re-spawn it **once**; if it still does not resolve, create `.qa/tickets/human-<timestamp>.md` and continue. (Because all three terminal outcomes rewrite the tag off the reviewed line, a lingering `discharged` is an unambiguous "recheck didn't finish" — never an "issue was filed but the tag was left behind," and never a "mixed verdict it couldn't record.") Issues newly filed here flow into Step 4 (POC) and Step 5 (assessment) like any other.
 
 **VERIFY** (after the loop):
 - [ ] `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` returns empty — every critical-hypothesis discharge is now terminal: `[crit-hypothesis: refuted]` (bypass found, bug filed), `[crit-hypothesis: partially-refuted]` (mixed verdict, bug filed for the overturned part), or `[crit-hypothesis: re-verified]` (it held). No reviewed line still says `discharged`.
@@ -268,7 +269,7 @@ The agent's final line is contractually one of:
 - `No compound bugs found` — skip sub-steps 2–3; proceed to the VERIFY gate.
 - `New complex target groups: <G>` — `<G>` new unchecked groups were appended to `.qa/targets.md`. Print this line to the user, then continue to sub-step 2.
 
-2. If new complex groups were appended, dispatch the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) for those new unchecked groups in `.qa/targets.md` using the **same PARALLEL foreground-batch pattern as Step 2 sub-step 2** (batches of `min(10, remaining_unchecked_complex_groups)`, all foreground — never `run_in_background`; **WAIT** for each batch before the next; **INVARIANT** `concurrent_agents ≤ 10`; stop on rate-limit and **STOP**). The unit of work is a group block. Extract the full block (the `- [ ] Group: …` line plus its indented numbered items, preserving indentation) and use the same bug-finder prompt template as Step 2:
+2. If new complex groups were appended, dispatch the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) for those new unchecked groups in `.qa/targets.md` using the **same rolling background pool as Step 2 sub-step 2** (≤15 in flight; spawn `min(15, remaining_unchecked_complex_groups)` to fill the window, then refill **one per completion** via `run_in_background: true`; drain the pool fully before the VERIFY; stop on rate-limit and **STOP**). The unit of work is a group block. Extract the full block (the `- [ ] Group: …` line plus its indented numbered items, preserving indentation) and use the same bug-finder prompt template as Step 2:
 
 ```
 Your target group is:
@@ -278,9 +279,9 @@ Your target group is:
 
    Identify "new" complex groups as the unchecked `- [ ] Group: …` lines that exist in `.qa/targets.md` *after* `explorer-complex` returned but were not there before (in practice: every `- [ ]` group line that is still unchecked at this point — Step 2's bug-finders flipped all prior groups to `- [x]` before this step began).
 
-3. Once a batch returns, you **MUST**, for **each** bug-finder in that batch:
+3. As **each** bug-finder returns (do not wait for the others), you **MUST**:
    a. Flip its group's checkbox from `- [ ]` to `- [x]` in `.qa/targets.md`, matching the line by its exact group label text (the part after `- [ ] `). Do not edit the indented numbered items underneath. If the group line cannot be found, create `.qa/tickets/human-<timestamp>.md` noting the mismatch and continue.
-   b. After the whole batch is marked, if unchecked complex groups remain, spawn the next batch (sub-step 2) and **WAIT** for it. Repeat until no unchecked complex groups remain.
+   b. Immediately spawn one replacement bug-finder for the next unchecked complex group (keeping ≤15 in flight), per the Concurrency contract. Repeat until no unchecked complex groups remain **and** the pool is fully drained.
 
 4. Wait for every bug-finder spawned in this step to return before proceeding. Do **not** re-spawn `explorer-complex` — Step 3 runs it exactly once per qa-find-bugs invocation.
 
@@ -354,14 +355,14 @@ Two rules:
 
 Process suspected issues with **two lanes**, all poc-writers running in the **foreground** (never `run_in_background`), with a concurrency budget of **5**:
 
-- **Shared lane** — parallel-safe issues, run as foreground batches of up to 5, refilled each time a batch returns (the same dispatch shape as Step 2's bug-finder loop).
+- **Shared lane** — parallel-safe issues, run as **foreground** batches of up to 5, refilled each time a batch returns. (Unlike Step 2's bug-finders, poc-writers stay foreground — they are batch-and-WAIT, not a rolling background pool.)
 - **Exclusive lane** — runtime-exclusive issues, run strictly **one at a time and alone** (no other poc-writer of either lane in flight), after the shared lane has fully drained.
 
 **Concurrency contract** (you **MUST** uphold every rule):
 
 - **INVARIANT** — at most 5 poc-writers concurrent; a runtime-exclusive poc-writer runs **alone** (it is the only poc-writer in flight while it runs).
 - **All poc-writers run in the FOREGROUND** — never pass `run_in_background: true`.
-- **ON each entry and after every batch returns** — re-run `scripts/query-issues.sh suspected {{SEVERITIES}}` (the set changes as agents move/relabel files), then classify each path (Pre-loop D) and **immediately spawn the next batch** to refill the lane — exactly as Step 2's bug-finder loop spawns its next batch the moment one returns. Never let the lane sit idle while suspected issues of a selected severity remain:
+- **ON each entry and after every batch returns** — re-run `scripts/query-issues.sh suspected {{SEVERITIES}}` (the set changes as agents move/relabel files), then classify each path (Pre-loop D) and **immediately spawn the next batch** to refill the lane the moment the current batch returns. Never let the lane sit idle while suspected issues of a selected severity remain:
   - If **shared** issues remain unspawned → in a single message spawn a batch of `min(5, shared_remaining)` shared poc-writers (`Execution mode: shared`), then **WAIT** for the whole batch to return before re-querying.
   - Else, if **no shared** issues remain unspawned and **exclusive** issues remain → spawn exactly **one** exclusive poc-writer (`Execution mode: exclusive`) in the foreground, **WAIT** for it to return, then re-query. Do not spawn anything alongside it.
   - Repeat this query-then-refill cycle until `scripts/query-issues.sh suspected {{SEVERITIES}}` is empty and no poc-writer is in flight (the **LOOP EXIT** below).

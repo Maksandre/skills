@@ -17,11 +17,11 @@ Same 5-field schema: **Detection signals → Ranked adversaries → Attack patte
 - **Look first** — liquidation math and the collateral-price source it trusts.
 
 ### AMM / DEX
-- **Detection signals** — swap, addLiquidity, removeLiquidity, reserves, `k` invariant, LP shares.
-- **Ranked adversaries** — sandwich/MEV bot > flash-loan price mover > first LP.
-- **Attack patterns** — missing slippage/deadline, reserve manipulation, fee rounding, first-LP share inflation.
-- **Critical invariants** — `x*y≥k` after fees; LP shares track pool value; no swap mints value.
-- **Look first** — the swap math and reserve update ordering vs external transfers.
+- **Detection signals** — swap, addLiquidity, removeLiquidity, reserves, `k` invariant, LP shares, hooks/callbacks, auto-rebalance / reposition, fulfilment via an external router.
+- **Ranked adversaries** — sandwich/MEV bot > flash-loan / JIT-liquidity price mover > auction-won fee manager > first LP.
+- **Attack patterns** — missing slippage/deadline, reserve manipulation, fee rounding, first-LP share inflation; **JIT / flash liquidity** sizing a threshold-triggered action then unwinding; **caller-supplied hooks** replayed or selectively run by a trusted router (the order signature is not hook authorization); a **fee/price-setting manager** holding a price manipulation in place by suppressing the corrective arbitrage.
+- **Critical invariants** — the **full math family** (see `agents/references/solidity.md` → "Invariant families for math / accounting"): conservation (`x*y≥k` after fees, no swap mints value), reversibility (a round-trip leaves the actor no better off), parity (exact-in ≡ exact-out, quoter ≡ swap, curve cumulative ≡ inverse), liveness (no reachable state reverts a core op), monotonicity, boundedness; LP shares track pool value; rounding favors the protocol on every branch.
+- **Look first** — the swap/curve math (the whole invariant family, not just value-mint), reserve-update ordering vs external transfers, and any hook/router/auto-action seam where caller-supplied calls or transient liquidity enter.
 
 ### Vault / yield (ERC-4626-like)
 - **Detection signals** — deposit, withdraw, `totalAssets`, `convertToShares`/`Assets`, share price.

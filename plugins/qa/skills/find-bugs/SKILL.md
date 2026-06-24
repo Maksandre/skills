@@ -30,6 +30,10 @@ digraph qa_find_bugs {
 
     disch_recheck  [shape=box     label="Step 2.5: re-attack each\n[crit-hypothesis: discharged]\nwith a 2nd bug-finder\n(file issue + mark refuted,\nOR mark re-verified)"];
 
+    prop_check     [shape=diamond label="Step 2.7: project documents\na property/fuzz capability?"];
+    prop_fuzz      [shape=box     label="Spawn property-provers for\n[invariant] target groups\n(foreground batches of 5);\nfile counterexamples as suspected"];
+    prop_skip      [shape=box     label="Append run-warning, skip\n(no property/fuzz capability)"];
+
     correlator     [shape=box     label="Step 3: spawn explorer-complex\nonce (foreground) — same\nprompt-pointer pattern as other agents"];
     corr_result    [shape=diamond label="correlator final line?"];
     corr_finders   [shape=box     label="Spawn bug-finders for new\ncomplex groups in .qa/targets.md —\nROLLING BACKGROUND POOL, max 15,\nrefill 1 per completion"];
@@ -72,7 +76,12 @@ digraph qa_find_bugs {
     drained -> bug_finders [label="no — refill 1 per completion"];
     drained -> explorer [label="yes — re-run explorer"];
 
-    verify2 -> disch_recheck -> correlator -> corr_result;
+    verify2 -> disch_recheck -> prop_check;
+    prop_check -> prop_skip [label="no"];
+    prop_check -> prop_fuzz [label="yes"];
+    prop_fuzz -> correlator;
+    prop_skip -> correlator;
+    correlator -> corr_result;
     corr_result -> verify3 [label="No compound bugs found"];
     corr_result -> corr_finders [label="New complex target groups: <G>"];
     corr_finders -> corr_mark -> corr_drained;
@@ -105,6 +114,7 @@ Copy this checklist and track your progress:
 - [ ] Step 1: Preflight
 - [ ] Step 2: Discover and Find Bugs
 - [ ] Step 2.5: Critical-hypothesis discharge recheck
+- [ ] Step 2.7: Property & invariant fuzzing
 - [ ] Step 3: Complex Bug Correlation
 - [ ] Step 4: POC Writing
 - [ ] Step 5: Assessment
@@ -128,6 +138,7 @@ These session variables are referenced throughout the workflow. Resolve them onc
   `{{SCOPE}}` is the *only* source of truth for what the user wants reviewed. Project-level scope documents are informational context — they do not override `{{SCOPE}}` and they are not a filter that suppresses bug reports.
 - **`{{VALIDATE_ANNOTATIONS_SCRIPT}}`** — the absolute path to this skill's `scripts/validate-annotations.sh`, resolved once in Step 1 (the skill scripts live at a fixed relative position regardless of install path; resolve to an absolute path so subagents whose cwd is the project root can run it). Passed into every `explorer` spawn and used by the orchestrator in the Step 2 VERIFY gate. Lifetime: whole run.
 - **`{{SEVERITIES}}`** — set in Step 4 via `AskUserQuestion`. Comma-separated list of severities to process (`critical,high`, `critical,high,medium`, or `critical,high,medium,low`). `critical` is always included alongside `high`. Lifetime: Step 4 onward.
+- **`{{PROPERTY_LAYER}}`** — set in the Step 2.7 pre-check. A one-paragraph description of the project's property-based / invariant / fuzz testing framework, its harness directory, the run command, and the search/iteration budget — **or** the literal `none — project documents no property/fuzz capability`, in which case Step 2.7 is skipped with a warning. Decided once from `.qa/knowledge/testing/` and `.qa/knowledge/toolchain/` and passed verbatim into every property-prover spawn. Lifetime: Step 2.7.
 - **`{{L1_LAYER}}`**, **`{{L2_LAYER}}`**, **`{{L2_FALLBACK_LAYER}}`** — set in the Step 4 pre-loop. Each is a one-paragraph description of the framework, test directory, and run command, decided once from `.qa/knowledge/testing/` and `.qa/knowledge/toolchain/`. `{{L1_LAYER}}` is the unit/isolation layer (proof of existence); `{{L2_LAYER}}` is the most production-faithful environment for proving impact — either a live-runtime external driver or, when the project documents none, the in-process integration layer; `{{L2_FALLBACK_LAYER}}` is the in-process integration fallback for L2 (or the literal `none — L2 has no lower-fidelity fallback on this project`), usable only when a bug cannot be reproduced at `{{L2_LAYER}}`. Lifetime: Step 4 and Step 5.
 - **`{{INFRA_STATUS}}`** — set in the Step 4 pre-loop. Either `"live runtime RUNNING via .qa/scripts/run.sh — endpoint: <url>; healthcheck OK"` or `"no live runtime — L2 runs in-process on this project"`. Lifetime: Step 4 and Step 5.
 - **`{{GROUP_BLOCK_FROM_TARGETS.MD}}`** — per bug-finder spawn. The verbatim group block from `.qa/targets.md`: one `- [ ] Group: …` line plus its indented numbered items. Lifetime: one bug-finder invocation.
@@ -236,7 +247,13 @@ Discharged verdict (file:line + the full reviewed annotation):
 Original target:
 {{TARGET_LINE_FROM_TARGETS.MD}}
 
-Do NOT trust the cited guard. Re-derive it: complete the full branch matrix (every optional/nullable or enum input × every stored lifecycle state), trace every caller-supplied field that sits OUTSIDE the signed/authenticated payload through its default/absent branch, and walk the COMPLEMENT of whatever branch the cited guard sits inside. A discharge usually bundles several sub-claims; evaluate EACH, then do exactly ONE of:
+Do NOT trust the cited guard. Re-derive it: complete the full branch matrix (every optional/nullable or enum input × every stored lifecycle state), trace every caller-supplied field that sits OUTSIDE the signed/authenticated payload through its default/absent branch, and walk the COMPLEMENT of whatever branch the cited guard sits inside.
+
+Attack a DIFFERENT property than the discharge proved. A discharge typically proves ONE property class — most often conservation ("no value is created") — and stays silent on the others, but the bug usually lives in a property the hypothesis never named. Enumerate which invariant classes apply to this operation and test the ones the discharge did NOT: conservation (nothing created/destroyed), reversibility (do→undo returns to start; the actor is never left better off), parity (two independent ways to reach the same result agree — forward vs inverse, two operation modes, a read/preview path vs the effecting path), liveness (every valid input on every reachable state completes — no spurious revert/panic/overflow), monotonicity (a tracked quantity moves only its allowed direction), idempotence/replay-safety, boundedness (no internal cap or fixed-width field over/underflows), and dual-control (no single actor controls both an action and the check meant to constrain it). Proving conservation says NOTHING about reversibility, parity, or liveness — re-attack those.
+
+Composition / arbitrary-execution check. Where the discharge rests on a signature or authenticated payload, separately ask what the attacker controls OUTSIDE that authentication. Any caller-supplied list of callbacks, hooks, sub-calls, handlers, or routing/fulfilment steps that a trusted executor runs is an execution primitive the signature does not constrain. Enumerate: replaying a real authenticated item inside an attacker-framed request, and running paired steps out of order or selectively. The signature binding holding (the property the discharge proved) does not bound what those caller-supplied steps do.
+
+A discharge usually bundles several sub-claims; evaluate EACH, then do exactly ONE of:
 - Bypass exists on every relevant branch (the discharge was wrong) → file an issue under .qa/issues/<severity>/ as normal, AND edit the source annotation: change its tag [crit-hypothesis: discharged] -> [crit-hypothesis: refuted] and append "-> <filed issue id>". This is terminal.
 - Discharge genuinely holds on every sub-claim → edit the source annotation, changing the tag [crit-hypothesis: discharged] -> [crit-hypothesis: re-verified] (keep the rest of the line). This is terminal.
 - MIXED verdict — some sub-claims hold but at least one is overturned (e.g. the narrow facts re-verify but a broader claim is refuted on one vector) → file an issue for the overturned part, AND change the tag [crit-hypothesis: discharged] -> [crit-hypothesis: partially-refuted] and append "-> <filed issue id>". This is terminal. Use it whenever the result is neither a clean hold nor a clean collapse — do NOT default back to leaving "discharged" in place because the outcome wasn't binary.
@@ -250,6 +267,49 @@ Where `{{DISCHARGE_ANNOTATION}}` is the grep hit (the `file:line` plus the full 
 
 **VERIFY** (after the loop):
 - [ ] `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` returns empty — every critical-hypothesis discharge is now terminal: `[crit-hypothesis: refuted]` (bypass found, bug filed), `[crit-hypothesis: partially-refuted]` (mixed verdict, bug filed for the overturned part), or `[crit-hypothesis: re-verified]` (it held). No reviewed line still says `discharged`.
+
+## Step 2.7: Property & invariant fuzzing
+
+A bug-finder discharges an invariant by *reasoning* — and reasoning checks the one property the hypothesis named, then stops. An executable fuzzer searches the whole input space and surfaces the violations a single-invariant read never enumerates: a quantity appearing from nowhere, an operation that fails to round-trip, two code paths that disagree, a valid input that fails. This step adds that automated second opinion for every target that asserts a checkable property, run **before** correlation (Step 3) so any counterexample becomes an input to it and to Steps 4–5.
+
+This step is **skipped with a warning** on projects that document no property/fuzz capability — it never blocks the run.
+
+### Pre-check: does the project document a property/fuzz capability? → `{{PROPERTY_LAYER}}`
+
+Read `.qa/knowledge/testing/index.md` and `.qa/knowledge/toolchain/index.md` and decide ONCE:
+
+- If the project documents a property-based / invariant / fuzz testing framework: set `{{PROPERTY_LAYER}}` to a one-paragraph description — the framework, the directory its harnesses live in, the command that runs them, and the search/iteration budget the project documents (or a sane default the toolchain supports). This value is passed verbatim into every property-prover; subagents do **not** re-derive it.
+- If the project documents NO such capability: set `{{PROPERTY_LAYER}}` to the literal `none — project documents no property/fuzz capability`, append one line to `.qa/tmp/run-warnings.md` naming the gap (so Step 6 surfaces it), and **skip to Step 3**.
+
+### Select property-amenable target groups
+
+Run `grep -nE "\[invariant\]" .qa/targets.md`. Each hit is a target the explorer marked as asserting a property of *all* inputs (conservation, reversibility, parity, liveness, monotonicity, idempotence, boundedness, dual-control). A group holding at least one `[invariant]` target is in scope for this step.
+
+If the file predates the `[invariant]` convention (zero hits) but `{{PROPERTY_LAYER}}` exists, fall back to selecting every group whose name or targets concern value/accounting math, conversion between representations, serialization/round-tripping, or a state machine, and let each property-prover self-select the amenable targets (it returns cheaply when none apply). Note this fallback in the run summary.
+
+### Dispatch (foreground batches of 5)
+
+Process the selected groups in **foreground** batches of up to 5 property-provers (these run fuzz harnesses — heavier than a static pass; **never** `run_in_background`). In one message spawn `min(5, remaining)` `property-prover` plugin agents (`subagent_type: "property-prover"`), **WAIT** for the whole batch, then spawn the next. On a rate-limit error, let the batch finish, report the limit hit, and **STOP**.
+
+Prompt template per agent (the full verbatim group block):
+
+```
+Your target group is:
+
+{{GROUP_BLOCK_FROM_TARGETS.MD}}
+
+Property layer: {{PROPERTY_LAYER}}
+
+The scope is {{SCOPE}}
+```
+
+Counterexamples the provers file are `status: suspected` issues under `.qa/issues/<severity>/` — they flow into Step 3 correlation and Steps 4–5 like any bug-finder issue. Do **not** dispatch poc-writers here; this step only discovers.
+
+**VERIFY** (after the batches drain):
+
+- [ ] Every selected group's property-prover returned.
+- [ ] Any counterexample is filed as a `status: suspected` issue with a `poc:` pointing at the harness the prover wrote.
+- [ ] For groups with no counterexample, the prover's returned summary records a **fuzzed-and-held** result (properties asserted, input ranges, iteration count) — a clean run is recorded, not silently dropped. This is a discovery aid, not a fail-closed gate: a prover that honestly reports "the framework cannot express property X" is acceptable and noted, not a STOP.
 
 ## Step 3: Complex Bug Correlation
 

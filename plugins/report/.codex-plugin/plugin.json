@@ -1,0 +1,9 @@
+{
+  "name": "report",
+  "version": "1.0.0",
+  "description": "Turn a raw bug report into a clean, concise security-finding report in a blended Pashov / Trail of Bits house style.",
+  "author": {
+    "name": "Max Andreev"
+  },
+  "skills": "./skills/"
+}

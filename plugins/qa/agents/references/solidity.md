@@ -24,30 +24,24 @@ Each `.sol` contract file or group of tightly coupled contracts. Prioritize by:
 - Cross-function reentrancy via shared state
 - Cross-contract reentrancy through callbacks
 - Read-only reentrancy affecting view functions used in pricing
-- **Caller-supplied callbacks/hooks run by a trusted executor as an arbitrary-execution primitive** — `preHooks`/`postHooks`/`calls[]` arrays a router or settlement contract executes (Seaport, Permit2, FloodPlain, multicall, flash-loan callbacks). The order/permit signature authenticates the *order*, never what the hooks call: a real authenticated hook (or a `permit2` transfer) can be replayed inside an attacker-framed order, and paired pre/post hooks can be run out of order, selectively, or one without the other to drain balances the executor holds between them.
 
 ### Access Control
 - Missing access modifiers on state-changing functions
 - Incorrect role checks (using `tx.origin` instead of `msg.sender`)
 - Privilege escalation through initialization functions
 - Unprotected `selfdestruct` or `delegatecall`
-- **EIP-1271 / `isValidSignature` reused as an authorization oracle** (e.g. decoding the signature as an id and checking it against a stored order hash). Verify it cannot authorize a *different* action carried in caller-supplied calldata that a trusted executor runs — a valid `(id, hash)` must not double as a blanket approval for an inserted `permit2`/transfer call.
 
 ### Integer & Math
 - Overflow/underflow in unchecked blocks
 - Precision loss in division-before-multiplication
 - Rounding direction exploitable by attackers
 - Unsafe casting between types
-- **Fixed-width `toUintN`/`SafeCast` on an externally-influenced quantity** (share price, accumulated index, donation-inflatable ratio) that *reverts* when the value crosses the cast ceiling → a permanent operation/swap brick triggered by a value an attacker (or organic growth) can push past the bound
-- **An uninitialized or skipped-branch local** used in math (a `tick`/index left at its zero default when both setting branches are skipped) silently produces a wrong amount — trace every branch that *fails* to assign before use
 
 ### Oracle & Price Manipulation
 - Spot price usage without TWAP protection
 - Stale oracle data (missing freshness checks)
 - Flash loan-manipulable price sources
 - Single oracle dependency without fallback
-- **Truncated/clamped oracles bound *per-block* movement, not *multi-block*** — a manager or whale can move the reference gradually over several blocks/observations and evade the per-step clamp; "manipulation-resistant per step" ≠ "manipulation-resistant"
-- **Dual control over manipulation and its defense** — a role (often the auction-won manager) that controls BOTH the price *and* a parameter that suppresses corrective arbitrage (a swap fee set to/near 100%, a pause, a slippage cap) can hold a manipulated price in place risk-free; model the role exercising both at once, and do not assume a configurable `feeMax`/cap is set safely
 
 ### State & Storage
 - Storage collision in proxy patterns (UUPS, transparent)
@@ -66,22 +60,12 @@ Each `.sol` contract file or group of tightly coupled contracts. Prioritize by:
 - Sandwich-attackable swap operations
 - Missing slippage protection
 - Deadline parameters that are too loose
-- **Just-in-time (JIT) liquidity / flash-loaned transient capital** injected right before a state-triggered action (auto-rebalance, reposition, reward snapshot, threshold settlement) and withdrawn right after — the action runs on a balance/ratio the attacker manufactured for one block, then unwinds; ask of every automatic trigger "is the quantity that fires it manufacturable with borrowed capital?"
 
 ### Logic & Design
 - Incorrect accounting (deposit/withdrawal asymmetry)
 - Missing invariant checks at function boundaries
 - Emergency mechanisms that can be weaponized
 - Liquidation logic that leaves bad debt
-
-### Invariant families for math / accounting (drives the property-fuzzing step)
-When a target asserts a math/accounting/conversion property, check the **full family**, not just "no value minted" — and require rounding to favor the protocol on *every* branch of each:
-- **Conservation** — `out ≤ in` after fees; no swap/convert mints value; `sum(balances) == totalSupply`; `LP + hook + protocol + affiliate == total fee` with no rounding leak.
-- **Reversibility / round-trip** — `A→B→A` (and `deposit→withdraw`, `wrap→unwrap`, `mint→burn`) leaves the actor no better off; a round-trip that returns *more* than it took is a value-mint bug.
-- **Parity** — exact-in vs exact-out yield equivalent prices for the same trade; a `preview*`/quoter path equals the effecting path; a curve's `cumulativeAmount` and its `inverseCumulativeAmount` are mutually consistent (the inverse never *overstates* the cumulative).
-- **Liveness** — every reachable `(state, amount)` completes; no valid state makes a core op revert/underflow/panic (uninitialized `tick`/index, an `a - b` reachable with `b > a`).
-- **Monotonicity** — price moves only the swap direction; an accumulator (`rewardPerToken`, index) is non-decreasing.
-- **Boundedness** — share price and any fixed-width cast input stay under their ceiling on any reachable vault/pool state.
 
 ## Severity Guidance
 

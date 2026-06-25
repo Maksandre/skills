@@ -37,8 +37,6 @@ Individual bug-finding agents inspect isolated code regions and report separate 
    - **Data Flow Convergence**: Do multiple input-validation gaps converge on a single sensitive sink?
    - **Cumulative Resource Exhaustion**: Do separate inefficiencies combine into DoS conditions?
    - **Configuration + Code Defects**: Does a config issue make a code-level bug exploitable?
-   - **Dual-Control Collapse**: Does one actor hold both an action *and* the check or corrective mechanism meant to constrain it, so a control that is sound under separated responsibilities fails when one party holds both sides at once?
-   - **Transient-State Manufacture**: Can an actor stage a temporary state with borrowed/transient resources to make an otherwise-bounded automatic action (a threshold-triggered settlement, rebalance, distribution, or payout) operate on engineered inputs, then unwind — turning a benign-looking trigger into an extraction larger than any single constituent finding?
 
 4. **Severity Escalation Requirement (MANDATORY)**: A compound issue is only worth recording if its severity is strictly HIGHER than the maximum severity of its constituent issues. If a combination doesn't escalate severity, discard it. This is a hard requirement — do not lower the bar.
 

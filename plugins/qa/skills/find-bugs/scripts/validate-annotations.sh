@@ -18,7 +18,6 @@
 #
 # A file counts as annotated if it contains, anywhere, the marker prefix:
 #     @qa-review-file:           (canonical, written by the explorer)
-#     @qa-review-stale-file:     (migration-flagged variant, still counts)
 # Only the prefix is matched — the comment after it is free text, not validated.
 #
 # Scope:
@@ -53,7 +52,7 @@ rb php c h cc hh cpp hpp cxx hxx cs m mm dart ex exs erl lua vue svelte sh bash 
 
 PRUNE_DIRS="${OPENCLAW_QA_PRUNE_DIRS:-.git node_modules .qa dist build out coverage .next .turbo vendor}"
 
-MARKER='@qa-review-file:|@qa-review-stale-file:'
+MARKER='@qa-review-file:'
 
 mode="list"
 args=()

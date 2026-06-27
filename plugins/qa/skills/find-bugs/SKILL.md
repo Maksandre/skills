@@ -59,7 +59,6 @@ digraph qa_find_bugs {
     stop_final     [shape=box style=filled fillcolor=lightcoral label="Report failing issue files, STOP"];
 
     summary        [shape=box style=filled fillcolor=lightgreen label="Step 6 (REPORT): summary\n(coverage, issues, tickets, warnings)"];
-    snapshot65     [shape=box     label="Step 6.5: snapshot annotated files\n(invokes ../migrate-annotations/scripts/snapshot.sh)"];
 
     start -> preflight -> pf_ok;
     pf_ok -> stop_pf  [label="no"];
@@ -95,7 +94,6 @@ digraph qa_find_bugs {
     verify5 -> stop_infra -> final -> final_ok;
     final_ok -> stop_final [label="no"];
     final_ok -> summary [label="yes"];
-    summary -> snapshot65;
 }
 ```
 
@@ -109,7 +107,6 @@ Copy this checklist and track your progress:
 - [ ] Step 4: POC Writing
 - [ ] Step 5: Assessment
 - [ ] Step 6: Verify and Report
-- [ ] Step 6.5: Snapshot annotated files
 ```
 
 ## Keywords
@@ -497,7 +494,7 @@ This step has two phases: **VERIFY** completeness across all issues, then **REPO
 2. You **MUST** run `scripts/query-issues.sh suspected` and `scripts/query-issues.sh reproduced`.
 3. You **MUST** run `scripts/query-issues.sh confirmed` and, for each returned path, read the file to check the `poc:` field.
 4. **Lost-finding reconciliation.** A multi-session run on a repo that is `git pull`/`checkout`-updated between sessions can drop an already-`confirmed`/`known` issue file while its `@qa-review: issue` annotations (and `.qa/targets.md` references) survive — a confirmed finding silently evaporates from the deliverable. Detect orphans:
-   - Collect every `bug-<unix-ms>-<slug>` id recorded as `status: confirmed` or `status: known` anywhere the run persisted it: `grep -rhoE "bug-[0-9]{13}-[a-z0-9-]+\.md \| .* status: (confirmed|known)" {{SCOPE}} .qa/targets.md .qa/annotations-snapshots/ 2>/dev/null`, take the unique ids.
+   - Collect every `bug-<unix-ms>-<slug>` id recorded as `status: confirmed` or `status: known` anywhere the run persisted it: `grep -rhoE "bug-[0-9]{13}-[a-z0-9-]+\.md \| .* status: (confirmed|known)" {{SCOPE}} .qa/targets.md 2>/dev/null`, take the unique ids.
    - For **each** such id, verify a live issue file exists (`.qa/issues/**/<id>.md`) **or** the id is represented in the current report (a re-filed successor covering the same finding, or an explicit disposition).
    - Any id that is recorded `confirmed`/`known` but has **no live file and no successor** is a **lost finding**. It requires an explicit disposition before the run may report: `superseded-by <commit/PR/issue>` (the underlying code changed and the finding no longer applies — e.g. an upstream fix) or `still-open` (re-file it). Record the disposition in `.qa/tickets/human-<timestamp>.md`.
 
@@ -508,7 +505,7 @@ This step has two phases: **VERIFY** completeness across all issues, then **REPO
 - [ ] Allowed final statuses are exactly: `can't-reproduce`, `known`, `confirmed`, `challenged`, `out-of-scope`. Any other status is an error.
 - [ ] Every issue with `status: confirmed` has a non-empty `poc:` field pointing to a test file in the project's codebase.
 - [ ] **No orphaned confirmed/known finding.** Every id from step 4 has a live issue file, a report successor, or a written `superseded-by`/`still-open` disposition. An undispositioned orphan **STOPS** the run — report the id(s) and the annotations that reference them.
-- [ ] **Critical-hypothesis gate still closed (fail-closed, re-checked here).** Re-run `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` — it **MUST** be empty. The Step-2.5 gate is re-verified at the end of the run because the annotated source is about to be snapshotted (Step 6.5): a lingering `discharged` tag would ship a non-terminal "safe" verdict in the deliverable. If any hit remains, run its Step-2.5 recheck now (or, if a session boundary lost the context, create `.qa/tickets/human-<timestamp>.md`) and **STOP** — do not snapshot or report a `discharged` tag.
+- [ ] **Critical-hypothesis gate still closed (fail-closed, re-checked here).** Re-run `grep -rnE "@qa-review: *reviewed.*\[crit-hypothesis: discharged\]" {{SCOPE}}` — it **MUST** be empty. The Step-2.5 gate is re-verified at the end of the run because a lingering `discharged` tag would ship a non-terminal "safe" verdict in the deliverable. If any hit remains, run its Step-2.5 recheck now (or, if a session boundary lost the context, create `.qa/tickets/human-<timestamp>.md`) and **STOP** — do not report a `discharged` tag.
 - [ ] If any condition above fails, report the specific issue file(s) and **STOP** — do not proceed to Phase B.
 
 ### Phase B — Report
@@ -527,28 +524,3 @@ Only enter this phase if every VERIFY condition above passed. You **MUST** tell 
 - **Human tickets**: any tickets in `.qa/tickets/human-*.md` needing attention.
 - **Knowledge updates**: which tech-writer tickets were processed, which (if any) remain open.
 - **Warnings**: **read `.qa/tmp/run-warnings.md` (if it exists) and surface every line in it verbatim** — these are persisted across sessions precisely so a resumed run still reports them (a warning may **never** be downgraded to "computed in a prior session, cannot re-tally"). Add any uncovered targets from Step 2, the Step-2 reasoning-marker total and any zero-marker reviewed-file warnings, and any other warnings accumulated during the run.
-
-## Step 6.5: Snapshot annotated files
-
-After the Phase B report, write a snapshot of every file in scope that contains a `@qa-review:` annotation. This baseline is read by `qa-migrate-annotations` to reconcile annotations after a future `git checkout` / `git pull` / `git rebase` / `git merge`. Each run **appends a new snapshot** under `.qa/annotations-snapshots/<id>/` — prior snapshots are never overwritten, so the store keeps a per-run history that migration can pick from.
-
-Invoke the shared snapshot script from the sibling `migrate-annotations` skill:
-
-```bash
-../migrate-annotations/scripts/snapshot.sh "<SCOPE>"
-```
-
-Where `<SCOPE>` is the user-supplied scope from Step 1 (e.g. `src/`, `.`). Resolve the path correctly when this skill is plugin-installed — the sibling `migrate-annotations` skill lives at the same relative position regardless of install path.
-
-If the script errors (missing scope path, permission issue, etc.), surface the error to the user as a one-line **Warning** under the Phase B report. Do not abort the run — at this point the find-bugs work is already complete; a missing snapshot just means a future `qa-migrate-annotations` invocation will be a no-op until find-bugs is re-run.
-
-The snapshot writer appends a new `.qa/annotations-snapshots/<id>/` each run, so re-running find-bugs adds a fresh baseline of the current annotated state without discarding earlier ones.
-
-**Also persist the issue files into the same snapshot.** Annotations are snapshotted because a tree-changing git operation clobbers them; the issue files under `.qa/issues/` are equally at risk when sessions span repo updates, yet the snapshot above captures only source. After the snapshot script returns, copy the current issues into that run's snapshot dir so confirmed findings survive a future reset and the Phase-A reconciliation gate has a source of truth to diff against:
-
-```bash
-SNAP=$(ls -dt .qa/annotations-snapshots/*/ | head -1)   # the snapshot just written
-mkdir -p "$SNAP/issues" && cp -R .qa/issues/. "$SNAP/issues/"
-```
-
-If the copy fails, surface it as a one-line **Warning** under the Phase B report — do not abort (the run's findings are already in `.qa/issues/`; this only affects future-session recovery).

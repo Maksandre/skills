@@ -87,7 +87,7 @@ print_summary() {
   echo "  head:             $HEAD_SHA"
   echo "  commits:          $2"
   echo "  files changed:    $3"
-  echo "  pure renames:     $4 (excluded — migrate-annotations covers them)"
+  echo "  pure renames:     $4 (excluded — they carry no knowledge change)"
   echo "  toolchain:        $5"
   echo "  tickets:          $6"
 }
@@ -107,9 +107,8 @@ fi
 
 # Classify changed files. git diff --name-status baseline..HEAD:
 #   M\tpath | A\tpath | D\tpath | R<score>\told\tnew
-# Pure renames (R100) are excluded — annotation migration already handled them
-# and they carry no new knowledge. Partial renames (R<100) count as changes to
-# the NEW path.
+# Pure renames (R100) are excluded — they carry no new knowledge. Partial
+# renames (R<100) count as changes to the NEW path.
 DIFF_RAW="$(git diff --name-status "$BASELINE..$HEAD_SHA" 2>/dev/null)"
 
 classify="$(printf '%s\n' "$DIFF_RAW" | awk -F'\t' '

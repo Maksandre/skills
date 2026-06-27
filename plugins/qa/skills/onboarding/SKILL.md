@@ -28,14 +28,10 @@ digraph qa_onboarding {
     stop_open        [shape=box style=filled fillcolor=lightcoral label="Report tickets, STOP\n(user resolves, re-runs skill)"];
     resolved_human   [shape=diamond label="Any human ticket marked\nStatus: resolved?"];
     cleanup_resolved [shape=box     label="Delete resolved ticket(s)"];
-    snap_exists      [shape=diamond label=".qa/annotations-snapshots/\nany snapshot exists?"];
-    ask_migrate      [shape=box     label="R2: ASK the user:\napply prior annotations to this tree?"];
-    do_migrate       [shape=diamond label="user said yes?"];
-    migrate          [shape=box     label="Run the qa-migrate-annotations\nworkflow (migrate.sh + AI drop triage)"];
-    delta            [shape=box     label="R3: run scripts/delta.sh\n(classifies baseline..HEAD, writes delta-* tickets)"];
+    delta            [shape=box     label="R2: run scripts/delta.sh\n(classifies baseline..HEAD, writes delta-* tickets)"];
     has_work         [shape=diamond label="delta tickets created,\nor leftover init-*/delta-* tickets,\nor toolchain FAILED?"];
     up_to_date       [shape=box style=filled fillcolor=lightgreen label="Record baseline, report\n'knowledge base up to date'"];
-    spawn_delta      [shape=box     label="R4: spawn in PARALLEL\n- toolchain-validator (always)\n- one tech-writer per open\n  init-*/delta-*.md ticket"];
+    spawn_delta      [shape=box     label="R3: spawn in PARALLEL\n- toolchain-validator (always)\n- one tech-writer per open\n  init-*/delta-*.md ticket"];
 
     // ---- shared tail ----
     wait_all         [shape=box     label="Wait for all agents to finish"];
@@ -44,7 +40,7 @@ digraph qa_onboarding {
     gaps             [shape=diamond label="Any .qa/knowledge/<cat>/index.md\nstill empty / heading-only?"];
     warn             [shape=box     label="Warn user about empty categories"];
     record           [shape=box     label="Run scripts/delta.sh --record\n(baseline = current HEAD)"];
-    summary          [shape=box style=filled fillcolor=lightgreen label="Report summary\n(migration result, toolchain status,\nknowledge updated, remaining tickets)"];
+    summary          [shape=box style=filled fillcolor=lightgreen label="Report summary\n(toolchain status,\nknowledge updated, remaining tickets)"];
 
     start -> qa_exists;
     qa_exists -> init [label="no — FULL"];
@@ -55,14 +51,8 @@ digraph qa_onboarding {
     open_human -> stop_open [label="yes"];
     open_human -> resolved_human [label="no"];
     resolved_human -> cleanup_resolved [label="yes"];
-    resolved_human -> snap_exists [label="no"];
-    cleanup_resolved -> snap_exists;
-    snap_exists -> ask_migrate [label="yes"];
-    snap_exists -> delta [label="no — nothing to migrate"];
-    ask_migrate -> do_migrate;
-    do_migrate -> migrate [label="yes"];
-    do_migrate -> delta [label="no"];
-    migrate -> delta;
+    resolved_human -> delta [label="no"];
+    cleanup_resolved -> delta;
     delta -> has_work;
     has_work -> up_to_date [label="no"];
     has_work -> spawn_delta [label="yes"];
@@ -89,7 +79,7 @@ The diagram is the index. The numbered steps below are the contract — every di
 
 ## Invariant: `.qa/` is knowledge-only
 
-`.qa/` holds only human-authored knowledge and process files — never regenerable state (databases, logs, caches, working dirs). The full statement is in the shared `../../references/orchestrator-contract.md`. This applies to every QA skill and every agent they spawn. (`config.json`'s `last_onboarded_head` and `.qa/annotations-snapshots/` are the two sanctioned process-state exceptions; both are owned by scripts, never edited by hand.)
+`.qa/` holds only human-authored knowledge and process files — never regenerable state (databases, logs, caches, working dirs). The full statement is in the shared `../../references/orchestrator-contract.md`. This applies to every QA skill and every agent they spawn. (`config.json`'s `last_onboarded_head` is the one sanctioned process-state exception; it is owned by scripts, never edited by hand.)
 
 ---
 
@@ -127,24 +117,9 @@ Then continue at **Shared tail** below.
 ### Step R1: Ticket gate
 
 - Any `.qa/tickets/human-*.md` with `## Status` set to `open` → report each to the user, tell them to resolve (write the resolution in `## Resolution`, set status to `resolved`) and re-run, then **STOP**.
-- Any human ticket marked `resolved` → delete it; the toolchain validator re-verifies the fix in Step R4.
+- Any human ticket marked `resolved` → delete it; the toolchain validator re-verifies the fix in Step R3.
 
-### Step R2: Ask about annotation migration
-
-Check whether any snapshot exists under `.qa/annotations-snapshots/` (run `../migrate-annotations/scripts/list.sh` — it prints `no snapshots found` when the store is empty).
-
-- **None** → there are no prior annotations to migrate; skip silently to Step R3.
-- **One or more** → a prior find-bugs run left `@qa-review` annotations that may not be in the current tree (e.g. they live on another branch). **Ask the user** with the AskUserQuestion tool:
-
-  > Question: "A prior QA run left @qa-review annotation snapshots (<N> available, newest on branch `<branch>`). Apply them to the current tree?"
-  > - **Apply (Recommended)** — pick a snapshot and re-place its annotations; drifted ones become `@qa-review-stale:`, unplaceable ones get AI triage
-  > - **Skip** — leave the snapshots untouched; you can run qa-migrate-annotations later
-
-  If the user picks **Apply**, run the **qa-migrate-annotations** workflow (`../migrate-annotations/SKILL.md`) — it lists the snapshots and asks which one to apply — and carry its result into your final report. If the user picks **Skip**, note it for the report and move on — do not delete or modify any snapshot.
-
-Migration runs **before** delta detection so tech-writers and the toolchain validator see the reconciled tree. Migration never creates or refreshes a snapshot — snapshots are append-only and produced solely by qa-find-bugs.
-
-### Step R3: Delta detection
+### Step R2: Delta detection
 
 From the project root:
 
@@ -160,7 +135,7 @@ qa-onboarding delta
   head:             <sha>
   commits:          <n>
   files changed:    <n>
-  pure renames:     <n> (excluded — migrate-annotations covers them)
+  pure renames:     <n> (excluded — they carry no knowledge change)
   toolchain:        changed|unchanged|unknown
   tickets:          delta-architecture.md ... | none
 ```
@@ -170,7 +145,7 @@ Edge cases the summary tells you about:
 - `baseline: none` — legacy config or no baseline recorded. No delta is computable; treat the knowledge base as current, just record the baseline (Shared tail) and say so in the report.
 - `baseline: <sha> (not in this repository — history rewritten?)` — same handling as `none`, but warn the user that delta tracking restarts from this HEAD.
 
-### Step R4: Decide and spawn
+### Step R3: Decide and spawn
 
 Work exists if **any** of:
 
@@ -178,7 +153,7 @@ Work exists if **any** of:
 - leftover `init-*.md` / `delta-*.md` tickets from an interrupted previous run are still open,
 - `.qa/knowledge/toolchain/index.md` is empty or contains FAILED items.
 
-**No work** → run `delta.sh --record`, then report: migration result (if Step R2 ran) and "knowledge base already up to date for `<HEAD short sha>`". Done.
+**No work** → run `delta.sh --record`, then report "knowledge base already up to date for `<HEAD short sha>`". Done.
 
 **Work exists** → spawn in parallel:
 
@@ -212,7 +187,6 @@ After all agents complete:
    This sets `last_onboarded_head` to the current HEAD so the next re-onboarding diffs from here. Every successful onboarding run ends with this.
 
 4. **Report summary** — tell the user what happened:
-   - Annotation migration result, if Step R2 ran (clean / stale / dropped counts and AI-triage verdicts — or "skipped by user")
    - Toolchain status (what commands work, what's broken)
    - Knowledge categories populated or updated (and from which delta — `<baseline short>..<HEAD short>`, N commits)
    - Any open tickets remaining
@@ -221,6 +195,5 @@ After all agents complete:
 
 Re-onboarding is idempotent and resumable:
 
-- Open `init-*` / `delta-*` tickets from an interrupted run are picked up by the next run's Step R4.
+- Open `init-*` / `delta-*` tickets from an interrupted run are picked up by the next run's Step R3.
 - `delta.sh` overwrites `delta-<category>.md` tickets rather than duplicating them; a re-run after new commits regenerates them against the current baseline.
-- Migration is offered only when a snapshot exists; declining it never loses data (the snapshot stays until the user migrates or a new find-bugs run rewrites it).

@@ -104,7 +104,9 @@ Launch these agents concurrently using the Agent tool. Both are registered plugi
 - Output: write results to `.qa/knowledge/toolchain/index.md`
 - If stuck: create human ticket in `.qa/tickets/`
 
-**Agents 2-N: Tech Writers** — for each open tech-writer ticket (`init-*.md`) in `.qa/tickets/`, spawn the registered `tech-writer` agent (`subagent_type: "tech-writer"`) with the **ticket file's contents as the `prompt`** (no template substitution). The agent removes the ticket file when done.
+**Agents 2-N: Tech Writers** — a **tech-writer ticket** is any `.qa/tickets/*.md` whose filename is **not** `human-*.md` (e.g. `init-*.md`, `delta-*.md`, or any other prefix). For **each** open tech-writer ticket, spawn the registered `tech-writer` agent (`subagent_type: "tech-writer"`) with the **ticket file's contents as the `prompt`** (no template substitution). The agent removes the ticket file when done.
+
+**Spawn blindly — never inspect the ticket.** You **MUST NOT** open, read, parse, summarise, or otherwise try to "understand" a ticket's contents or make sense of its filename before spawning. An unfamiliar ticket name is **not** a reason to stop and investigate — route by prefix only (`human-*` → R1 gate, everything else → tech-writer). The ticket body is the tech-writer's prompt, not yours; pass it through verbatim and let the agent do the work. (Per the orchestrator contract you never do the research yourself.)
 
 Spawn all agents in parallel — they work on independent knowledge categories and do not conflict.
 
@@ -150,7 +152,7 @@ Edge cases the summary tells you about:
 Work exists if **any** of:
 
 - `delta.sh` created `delta-*.md` tickets,
-- leftover `init-*.md` / `delta-*.md` tickets from an interrupted previous run are still open,
+- any leftover open tech-writer ticket (any non-`human-*` `.qa/tickets/*.md` — `init-*`, `delta-*`, or otherwise) from an interrupted previous run is still present,
 - `.qa/knowledge/toolchain/index.md` is empty or contains FAILED items.
 
 **No work** → run `delta.sh --record`, then report "knowledge base already up to date for `<HEAD short sha>`". Done.
@@ -158,7 +160,7 @@ Work exists if **any** of:
 **Work exists** → spawn in parallel:
 
 - **toolchain-validator** — always on a re-onboarding with a non-empty delta, even if no build files changed: this is the "rebuild everything" guarantee. The validator re-runs the build/test/run commands recorded in `.qa/knowledge/toolchain/index.md`, fixes stale knowledge (changed scripts, renamed commands), and files a human ticket if the build is genuinely broken.
-- **one tech-writer per open `init-*.md` / `delta-*.md` ticket** — ticket contents as the `prompt`, same contract as Step F2.
+- **one tech-writer per open tech-writer ticket** (any non-`human-*` `.qa/tickets/*.md` — `init-*`, `delta-*`, or otherwise) — ticket contents as the `prompt`, spawned **blindly** without inspecting them, same contract as Step F2.
 
 Then continue at **Shared tail**.
 
@@ -195,5 +197,5 @@ After all agents complete:
 
 Re-onboarding is idempotent and resumable:
 
-- Open `init-*` / `delta-*` tickets from an interrupted run are picked up by the next run's Step R3.
+- Open tech-writer tickets (any non-`human-*` ticket — `init-*` / `delta-*` / …) from an interrupted run are picked up by the next run's Step R3.
 - `delta.sh` overwrites `delta-<category>.md` tickets rather than duplicating them; a re-run after new commits regenerates them against the current baseline.

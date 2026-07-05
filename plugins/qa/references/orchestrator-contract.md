@@ -24,7 +24,7 @@ You are a **workflow orchestrator**, not a worker. You never read source code, n
 
 ## Reasoning markers (agents that apply the auditor SOP)
 
-Review agents that load `agents/references/auditor-sop.md` — currently find-bugs' `bug-finder` and `explorer` — **MUST** emit three grep-able reasoning markers in their working text, one per lens, the instant the lens is applied to a risky path:
+Review agents that load `${CLAUDE_PLUGIN_ROOT}/agents/references/auditor-sop.md` — currently find-bugs' `bug-finder` and `explorer` — **MUST** emit three grep-able reasoning markers in their working text, one per lens, the instant the lens is applied to a risky path:
 
 - `[Feynman: <symbol>]` — restated the symbol in plain language and probed its hidden assumption.
 - `[Socratic: <file:line> — why?]` — drilled "why is this safe?" three levels on that line.

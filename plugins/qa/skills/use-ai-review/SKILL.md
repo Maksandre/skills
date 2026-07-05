@@ -51,7 +51,7 @@ Pass several `--skill <name>` flags to install a batch from the same repo at onc
 
 Before running the audit subagents, gather a **prior-art checklist** — real findings from past audits of similar code — so the auditors hunt for variants of bugs that have actually shipped, not bugs in the abstract. This is context-building, the same role a threat-model skill plays: its output feeds the subagents in step 5, it does not stand on its own.
 
-A **corpus** is an external database of past audit findings. Each registered corpus has one file under `references/`, declaring:
+A **corpus** is an external database of past audit findings. Each registered corpus has one file under `${CLAUDE_PLUGIN_ROOT}/skills/use-ai-review/references/`, declaring:
 
 - **applicability** — which stacks/ecosystems it covers,
 - **how to query it** — endpoint, auth, query shape,
@@ -65,9 +65,9 @@ Work the registry against the stack from step 1:
 
 Distil the matched findings into `report/raw/prior-art.md` — a deduplicated checklist of known issue classes, each linked back to its source finding. Hand this file to every audit subagent in step 5 alongside the scope.
 
-**Registered corpora** (see `references/`):
+**Registered corpora** (paths use `${CLAUDE_PLUGIN_ROOT}`, the qa plugin root — if not substituted by your runtime, it is two directories up from this skill's base directory):
 
-- **Solodit** (`references/solodit.md`) — applies to EVM / Solidity / web3 targets; 50,000+ findings aggregated from major audit firms.
+- **Solodit** (`${CLAUDE_PLUGIN_ROOT}/skills/use-ai-review/references/solodit.md`) — applies to EVM / Solidity / web3 targets; 50,000+ findings aggregated from major audit firms.
 
 ### 5. Run each skill in a subagent, in order
 

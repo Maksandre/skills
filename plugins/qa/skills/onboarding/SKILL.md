@@ -5,7 +5,7 @@ description: "Use this first before other QA work, or to initialize/refresh the 
 
 # QA Onboarding
 
-You are an orchestrator. You do not do research yourself — you spawn specialized agents with fresh context to do focused work, then coordinate their results. The rules that bind you — re-spawn an agent once if it returns an empty/incomplete artifact, then file a `human-*.md` ticket and **STOP** rather than filling in the work yourself, and keep the `.qa/` invariant — are the shared QA orchestrator contract in `../../references/orchestrator-contract.md` (at the qa plugin root). Read it once before you begin.
+You are an orchestrator. You do not do research yourself — you spawn specialized agents with fresh context to do focused work, then coordinate their results. The rules that bind you — re-spawn an agent once if it returns an empty/incomplete artifact, then file a `human-*.md` ticket and **STOP** rather than filling in the work yourself, and keep the `.qa/` invariant — are the shared QA orchestrator contract in `${CLAUDE_PLUGIN_ROOT}/references/orchestrator-contract.md`. Read it once before you begin.
 
 The skill has two modes, selected by one check: **`.qa/` does not exist → FULL onboarding** (first run); **`.qa/` exists → RE-ONBOARDING** (the user switched branches, pulled, or the tree moved on — reconcile, don't rebuild).
 
@@ -77,9 +77,13 @@ The diagram is the index. The numbered steps below are the contract — every di
 - When the user wants to refresh knowledge about a project → RE-ONBOARDING
 - Before running qa-find-bugs or qa-write-tests for the first time → FULL
 
+## Plugin paths
+
+`${CLAUDE_PLUGIN_ROOT}` is the absolute path of the qa plugin root (the directory holding `agents/`, `references/`, and `skills/`). If your runtime did not substitute the variable, derive it once: this skill's base directory is `<plugin root>/skills/onboarding`, so the plugin root is two directories up. `.qa/` paths are the user's project files and stay relative to the project root — never prefix them.
+
 ## Invariant: `.qa/` is knowledge-only
 
-`.qa/` holds only human-authored knowledge and process files — never regenerable state (databases, logs, caches, working dirs). The full statement is in the shared `../../references/orchestrator-contract.md`. This applies to every QA skill and every agent they spawn. (`config.json`'s `last_onboarded_head` is the one sanctioned process-state exception; it is owned by scripts, never edited by hand.)
+`.qa/` holds only human-authored knowledge and process files — never regenerable state (databases, logs, caches, working dirs). The full statement is in the shared `${CLAUDE_PLUGIN_ROOT}/references/orchestrator-contract.md`. This applies to every QA skill and every agent they spawn. (`config.json`'s `last_onboarded_head` is the one sanctioned process-state exception; it is owned by scripts, never edited by hand.)
 
 ---
 
@@ -88,7 +92,7 @@ The diagram is the index. The numbered steps below are the contract — every di
 ### Step F1: Initialize .qa/
 
 ```bash
-bash <skill_directory>/scripts/init.sh <project_root>
+bash ${CLAUDE_PLUGIN_ROOT}/skills/onboarding/scripts/init.sh <project_root>
 ```
 
 This creates the full `.qa/` directory structure including `config.json` (with `last_onboarded_head` set to the current HEAD — the baseline for future re-onboarding), knowledge index files, and initial tech-writer tickets. See `scripts/init.sh` for the exact structure created.
@@ -126,7 +130,7 @@ Then continue at **Shared tail** below.
 From the project root:
 
 ```bash
-<skill_directory>/scripts/delta.sh
+${CLAUDE_PLUGIN_ROOT}/skills/onboarding/scripts/delta.sh
 ```
 
 The script reads `last_onboarded_head` from `.qa/config.json`, classifies `baseline..HEAD` changes into knowledge categories (product / architecture / dependencies / testing), writes one `delta-<category>.md` tech-writer ticket per affected category (with the commit log and file list baked in), and prints a summary block:
@@ -171,7 +175,7 @@ Then continue at **Shared tail**.
 After all agents complete:
 
 1. **Check for human tickets** — if any `.qa/tickets/human-*.md` files exist:
-   - Run `scripts/delta.sh --record` first (open `delta-*` tickets persist and carry their own file lists, so recording the baseline loses nothing).
+   - Run `${CLAUDE_PLUGIN_ROOT}/skills/onboarding/scripts/delta.sh --record` first (open `delta-*` tickets persist and carry their own file lists, so recording the baseline loses nothing).
    - Report each ticket to the user with a summary of what needs their attention.
    - Tell the user: "Resolve these tickets by writing your resolution in the ## Resolution section and changing ## Status to 'resolved', then re-run qa-onboarding."
    - Stop here.
@@ -183,7 +187,7 @@ After all agents complete:
 3. **Record the baseline** — from the project root:
 
    ```bash
-   <skill_directory>/scripts/delta.sh --record
+   ${CLAUDE_PLUGIN_ROOT}/skills/onboarding/scripts/delta.sh --record
    ```
 
    This sets `last_onboarded_head` to the current HEAD so the next re-onboarding diffs from here. Every successful onboarding run ends with this.

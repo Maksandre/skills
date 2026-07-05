@@ -111,7 +111,11 @@ Copy this checklist and track your progress:
 
 ## Keywords
 
-Keyword definitions (MUST, MUST NOT, SHOULD, MAY, STOP, LOOP, LOOP EXIT, VERIFY, WAIT, PARALLEL) live in the shared `../../references/keywords.md` (at the qa plugin root). Read that file once at the start of the run; obey them literally throughout.
+Keyword definitions (MUST, MUST NOT, SHOULD, MAY, STOP, LOOP, LOOP EXIT, VERIFY, WAIT, PARALLEL) live in the shared `${CLAUDE_PLUGIN_ROOT}/references/keywords.md`. Read that file once at the start of the run; obey them literally throughout.
+
+## Plugin paths
+
+`${CLAUDE_PLUGIN_ROOT}` is the absolute path of the qa plugin root — the directory holding `agents/`, `references/`, and `skills/`. If your runtime did not substitute the variable (you see the literal string), derive it once: this skill's base directory is `<plugin root>/skills/find-bugs`, so the plugin root is two directories up. Resolve it to an absolute path (`{{QA_PLUGIN_ROOT}}`) and use that value everywhere `${CLAUDE_PLUGIN_ROOT}` appears in this file. Paths under `.qa/` are the user's project files — they stay relative to the project root and are **never** prefixed with the plugin root.
 
 ## Invoke variables
 
@@ -123,17 +127,18 @@ These session variables are referenced throughout the workflow. Resolve them onc
   - the literal string `the whole project`.
 
   `{{SCOPE}}` is the *only* source of truth for what the user wants reviewed. Project-level scope documents are informational context — they do not override `{{SCOPE}}` and they are not a filter that suppresses bug reports.
-- **`{{VALIDATE_ANNOTATIONS_SCRIPT}}`** — the absolute path to this skill's `scripts/validate-annotations.sh`, resolved once in Step 1 (the skill scripts live at a fixed relative position regardless of install path; resolve to an absolute path so subagents whose cwd is the project root can run it). Passed into every `explorer` spawn and used by the orchestrator in the Step 2 VERIFY gate. Lifetime: whole run.
+- **`{{QA_PLUGIN_ROOT}}`** — the absolute path of the qa plugin root (see Plugin paths), resolved once in Step 1. Passed as the `Plugin root: {{QA_PLUGIN_ROOT}}` line of **every** subagent spawn prompt in this workflow, so agents whose cwd is the project root can locate their bundled reference files (`agents/references/`, `skills/assessment/references/`) without guessing install paths. Lifetime: whole run.
+- **`{{VALIDATE_ANNOTATIONS_SCRIPT}}`** — the absolute path `{{QA_PLUGIN_ROOT}}/skills/find-bugs/scripts/validate-annotations.sh`, resolved once in Step 1 (an absolute path so subagents whose cwd is the project root can run it). Passed into every `explorer` spawn and used by the orchestrator in the Step 2 VERIFY gate. Lifetime: whole run.
 - **`{{SEVERITIES}}`** — set in Step 4 via `AskUserQuestion`. Comma-separated list of severities to process (`critical,high`, `critical,high,medium`, or `critical,high,medium,low`). `critical` is always included alongside `high`. Lifetime: Step 4 onward.
 - **`{{L1_LAYER}}`**, **`{{L2_LAYER}}`**, **`{{L2_FALLBACK_LAYER}}`** — set in the Step 4 pre-loop. Each is a one-paragraph description of the framework, test directory, and run command, decided once from `.qa/knowledge/testing/` and `.qa/knowledge/toolchain/`. `{{L1_LAYER}}` is the unit/isolation layer (proof of existence); `{{L2_LAYER}}` is the most production-faithful environment for proving impact — either a live-runtime external driver or, when the project documents none, the in-process integration layer; `{{L2_FALLBACK_LAYER}}` is the in-process integration fallback for L2 (or the literal `none — L2 has no lower-fidelity fallback on this project`), usable only when a bug cannot be reproduced at `{{L2_LAYER}}`. Lifetime: Step 4 and Step 5.
 - **`{{INFRA_STATUS}}`** — set in the Step 4 pre-loop. Either `"live runtime RUNNING via .qa/scripts/run.sh — endpoint: <url>; healthcheck OK"` or `"no live runtime — L2 runs in-process on this project"`. Lifetime: Step 4 and Step 5.
 - **`{{GROUP_BLOCK_FROM_TARGETS.MD}}`** — per bug-finder spawn. The verbatim group block from `.qa/targets.md`: one `- [ ] Group: …` line plus its indented numbered items. Lifetime: one bug-finder invocation.
-- **`{{ISSUE_PATH_FROM_QUERY}}`** — per poc-writer / adversary (skeptic, advocate) / assessor spawn. One line of `scripts/query-issues.sh` output (a path under `.qa/issues/`). Lifetime: one agent invocation. `{{ISSUE_STEM}}` is the same path's filename without `.md`, used to build the `.qa/tmp/assessment/<stem>.{skeptic,advocate}.md` report paths in Step 5.
+- **`{{ISSUE_PATH_FROM_QUERY}}`** — per poc-writer / adversary (skeptic, advocate) / assessor spawn. One line of `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh` output (a path under `.qa/issues/`). Lifetime: one agent invocation. `{{ISSUE_STEM}}` is the same path's filename without `.md`, used to build the `.qa/tmp/assessment/<stem>.{skeptic,advocate}.md` report paths in Step 5.
 - **`{{EXEC_MODE}}`** — per poc-writer spawn (Step 4). Either `shared` (siblings may share the live runtime — use unique IDs; global mutations allowed only inside an isolated in-process harness, never against the shared live runtime) or `exclusive` (this poc-writer runs alone — global mutation of the live runtime permitted). Decided by the lane that dispatched the agent (Step 4 Pre-loop D / Iteration). Lifetime: one poc-writer invocation.
 
 ## Orchestrator Rules
 
-The shared orchestrator contract — role, agent-spawning rules, step discipline, and the `.qa/` invariant — lives in `../../references/orchestrator-contract.md` (at the qa plugin root). Read it once at the start of the run. In short: you do not review code, modify source files, create issue files, or write POCs yourself; all of that is delegated to subagents, and you execute steps in numeric order, waiting for every spawned agent before moving on.
+The shared orchestrator contract — role, agent-spawning rules, step discipline, and the `.qa/` invariant — lives in `${CLAUDE_PLUGIN_ROOT}/references/orchestrator-contract.md`. Read it once at the start of the run. In short: you do not review code, modify source files, create issue files, or write POCs yourself; all of that is delegated to subagents, and you execute steps in numeric order, waiting for every spawned agent before moving on.
 
 find-bugs adds two run-specific authorities on top of that contract:
 
@@ -144,12 +149,14 @@ find-bugs adds two run-specific authorities on top of that contract:
 
 ## Step 1: Preflight
 
-1. You **MUST** run `scripts/preflight.sh` from the project root and act on its output:
+1. Resolve `{{QA_PLUGIN_ROOT}}` (see Plugin paths) and **verify it**: `ls {{QA_PLUGIN_ROOT}}/agents/references/auditor-sop.md` **MUST** succeed. If it does not, the bundled agent references are unreachable and every downstream agent would run degraded (model knowledge instead of its specialization playbooks) — print the path you tried and **STOP**. Also resolve `{{VALIDATE_ANNOTATIONS_SCRIPT}}` now.
+
+2. You **MUST** run `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/preflight.sh` from the project root and act on its output:
 
 - If the final line is `RESULT: CONTINUE` (exit 0): print the script's output to the user and proceed to Step 2.
 - If the final line begins with `RESULT: STOP` (exit 1): print the script's output to the user and **STOP** immediately.
 
-2. Invoke and validate scope from the user's message. `{{SCOPE}}` accepts three shapes:
+3. Invoke and validate scope from the user's message. `{{SCOPE}}` accepts three shapes:
 
    - **Single path** — e.g. `/qa-find-bugs in /backend/src`. `{{SCOPE}}` is `/backend/src`. Validate the path exists.
    - **Comma-separated list of paths** — e.g. `/qa-find-bugs in /contracts/Vault.sol, /contracts/Router.sol, /contracts/curves/`. `{{SCOPE}}` is the list. Validate every entry exists.
@@ -173,10 +180,11 @@ Use this prompt template:
 
 ```
 The scope is {{SCOPE}}
+Plugin root: {{QA_PLUGIN_ROOT}}
 Annotation-coverage script: {{VALIDATE_ANNOTATIONS_SCRIPT}}
 ```
 
-`{{VALIDATE_ANNOTATIONS_SCRIPT}}` is the absolute path to this skill's `scripts/validate-annotations.sh` (resolve it once — see Invoke variables). The explorer is contractually required to run it and, **before it may return `No new targets`**, stamp a terminal `@qa-review-file:` line on every source file in scope — but only once that file is genuinely done (no reviewable logic, or all its targets already reviewed by bug-finders). It must **not** stamp a file in the same pass it created that file's target; such files stay unannotated and are certified on a later loop iteration.
+`{{VALIDATE_ANNOTATIONS_SCRIPT}}` is the absolute script path resolved once in Step 1 (see Invoke variables). The explorer is contractually required to run it and, **before it may return `No new targets`**, stamp a terminal `@qa-review-file:` line on every source file in scope — but only once that file is genuinely done (no reviewable logic, or all its targets already reviewed by bug-finders). It must **not** stamp a file in the same pass it created that file's target; such files stay unannotated and are certified on a later loop iteration.
 
 The explorer's final line of output is contractually one of:
 - `No new targets` — **LOOP EXIT**. End the workflow here and proceed to Step 6 (Verify and Report). Do not run bug-finders, correlation, POC writing, investigation, or any later step, because there is nothing new to process.
@@ -195,6 +203,8 @@ The explorer's final line of output is contractually one of:
    For each group, spawn the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) and extract the **full block** from `.qa/targets.md`: the `- [ ] Group: …` line plus all of its indented numbered items, preserving their original indentation. Use this prompt template for each agent:
 
 ```
+Plugin root: {{QA_PLUGIN_ROOT}}
+
 Your target group is:
 
 {{GROUP_BLOCK_FROM_TARGETS.MD}}
@@ -213,8 +223,9 @@ Your target group is:
 **VERIFY** (after the loop exits):
 
 - [ ] There are no uncovered targets under the scope (every `- [ ] Group: …` line in `.qa/targets.md` is now `- [x]`).
-- [ ] **Annotation-coverage gate clean.** This runs only after the loop exits on `No new targets` (the explorer's terminal pass). Run `scripts/validate-annotations.sh {{SCOPE}}` from the project root. It **MUST** report zero unannotated files (exit 0) — every source file in scope carries a terminal `@qa-review-file:` line placed by the explorer once that file was genuinely done. If it lists any file, the explorer exited early in violation of its contract: re-spawn the explorer (same prompt) so it certifies the remaining files (or discovers they still need targets — in which case the loop continues), then re-run the gate. Do **not** proceed to Step 3 while the gate is dirty.
-- [ ] **Reasoning markers counted, and zero-marker agents re-spawned once.** Read each `bug-finder`'s **Reasoning-markers recap** (and the `explorer`'s in-narration markers), grep for `[Feynman:`, `[Socratic:`, and `[Inversion:`, and report the total marker count to the user. A bug-finder that returned **no recap** or **zero markers** is treated as not-yet-complete: **re-spawn it once** (same group block) with the explicit instruction to emit the markers its recap requires — do not silently accept a zero-marker batch. If after the re-spawn a reviewed file (a file an agent annotated with `@qa-review`, or any recap line) still carries **zero** markers, record a **workflow warning** naming the file and the agent (a zero-marker reviewed file is a shallow pass). **Persist every such warning by appending it to `.qa/tmp/run-warnings.md`** (one line per warning) so a later session that compiles the report still surfaces it — never hold a warning only in conversation. This does **not** STOP the run. (Full duty in `../../references/orchestrator-contract.md` → "Reasoning markers" and "Workflow warnings must survive a session resume".)
+- [ ] **Annotation-coverage gate clean.** This runs only after the loop exits on `No new targets` (the explorer's terminal pass). Run `{{VALIDATE_ANNOTATIONS_SCRIPT}} {{SCOPE}}` from the project root — except when `{{SCOPE}}` is the literal `the whole project`: then pass **no** argument (the script defaults to scanning the project root; passing the literal words would be read as paths and fail). It **MUST** report zero unannotated files (exit 0) — every source file in scope carries a terminal `@qa-review-file:` line placed by the explorer once that file was genuinely done. If it lists any file, the explorer exited early in violation of its contract: re-spawn the explorer (same prompt) so it certifies the remaining files (or discovers they still need targets — in which case the loop continues), then re-run the gate. Do **not** proceed to Step 3 while the gate is dirty.
+- [ ] **No agent ran without its bundled references.** Scan each returned summary for a `WARNING: bundled references unavailable` line (the fallback agents emit when they could not read their specialization/SOP/lens files). Each such warning means that agent worked from model knowledge instead of its playbooks — a real depth degradation. Persist each one to `.qa/tmp/run-warnings.md` (one line naming the agent and group), and fix the cause (`{{QA_PLUGIN_ROOT}}` wrong or references missing) **before** spawning further batches — do not let a whole run complete degraded.
+- [ ] **Reasoning markers counted, and zero-marker agents re-spawned once.** Read each `bug-finder`'s **Reasoning-markers recap** (and the `explorer`'s in-narration markers), grep for `[Feynman:`, `[Socratic:`, and `[Inversion:`, and report the total marker count to the user. A bug-finder that returned **no recap** or **zero markers** is treated as not-yet-complete: **re-spawn it once** (same group block) with the explicit instruction to emit the markers its recap requires — do not silently accept a zero-marker batch. If after the re-spawn a reviewed file (a file an agent annotated with `@qa-review`, or any recap line) still carries **zero** markers, record a **workflow warning** naming the file and the agent (a zero-marker reviewed file is a shallow pass). **Persist every such warning by appending it to `.qa/tmp/run-warnings.md`** (one line per warning) so a later session that compiles the report still surfaces it — never hold a warning only in conversation. This does **not** STOP the run. (Full duty in `${CLAUDE_PLUGIN_ROOT}/references/orchestrator-contract.md` → "Reasoning markers" and "Workflow warnings must survive a session resume".)
 
 ## Step 2.5: Critical-hypothesis discharge recheck
 
@@ -225,6 +236,8 @@ A bug that gets *filed* is re-verified four more times (poc-writer, then the Ste
 2. For each discharged hypothesis, spawn the registered `bug-finder` plugin agent (`subagent_type: "bug-finder"`) in an **adversarial recheck** pass, using the **same rolling background pool as Step 2** (≤15 in flight; spawn `min(15, remaining)` to fill the window, then refill **one per completion** via `run_in_background: true`; record the agent→hypothesis mapping; drain the pool fully before advancing; stop on rate-limit and **STOP**). Prompt template per agent:
 
 ```
+Plugin root: {{QA_PLUGIN_ROOT}}
+
 Adversarial discharge recheck. A prior bug-finder closed a CRITICAL (money/auth) hypothesis as SAFE without filing an issue. Your job is to REFUTE that discharge — assume it is wrong until you have re-proven it yourself.
 
 Discharged verdict (file:line + the full reviewed annotation):
@@ -258,6 +271,7 @@ This step looks **across** the individual findings produced in Step 2 to identif
 
 ```
 The scope is {{SCOPE}}.
+Plugin root: {{QA_PLUGIN_ROOT}}
 ```
 
 The agent's system prompt already specifies the input source (`.qa/issues/`), the required output format (target groups in `.qa/targets.md`), the severity-escalation bar, and the final-line contract.
@@ -359,16 +373,17 @@ Process suspected issues with **two lanes**, all poc-writers running in the **fo
 
 - **INVARIANT** — at most 5 poc-writers concurrent; a runtime-exclusive poc-writer runs **alone** (it is the only poc-writer in flight while it runs).
 - **All poc-writers run in the FOREGROUND** — never pass `run_in_background: true`.
-- **ON each entry and after every batch returns** — re-run `scripts/query-issues.sh suspected {{SEVERITIES}}` (the set changes as agents move/relabel files), then classify each path (Pre-loop D) and **immediately spawn the next batch** to refill the lane the moment the current batch returns. Never let the lane sit idle while suspected issues of a selected severity remain:
+- **ON each entry and after every batch returns** — re-run `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh suspected {{SEVERITIES}}` (the set changes as agents move/relabel files), then classify each path (Pre-loop D) and **immediately spawn the next batch** to refill the lane the moment the current batch returns. Never let the lane sit idle while suspected issues of a selected severity remain:
   - If **shared** issues remain unspawned → in a single message spawn a batch of `min(5, shared_remaining)` shared poc-writers (`Execution mode: shared`), then **WAIT** for the whole batch to return before re-querying.
   - Else, if **no shared** issues remain unspawned and **exclusive** issues remain → spawn exactly **one** exclusive poc-writer (`Execution mode: exclusive`) in the foreground, **WAIT** for it to return, then re-query. Do not spawn anything alongside it.
-  - Repeat this query-then-refill cycle until `scripts/query-issues.sh suspected {{SEVERITIES}}` is empty and no poc-writer is in flight (the **LOOP EXIT** below).
+  - Repeat this query-then-refill cycle until `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh suspected {{SEVERITIES}}` is empty and no poc-writer is in flight (the **LOOP EXIT** below).
 - **ON rate-limit error from a spawn** — stop spawning new agents, let the current batch finish, report the limit hit, and **STOP**.
 
 Use this prompt template for each agent (fill `Execution mode` with the lane that dispatched it):
 
 ```
 The issue is {{ISSUE_PATH_FROM_QUERY}}
+Plugin root: {{QA_PLUGIN_ROOT}}
 
 Test-layer mapping for this project (decided by orchestrator — use these exactly, do not re-derive):
 - L1: {{L1_LAYER}}
@@ -390,11 +405,11 @@ Where `{{EXEC_MODE}}` is one of:
 
 The poc-writer may move the issue file between severity subdirs (e.g. to `invalid/` if can't-reproduce, or to a different severity dir if it corrected the severity) — that is expected. A `shared`-mode poc-writer that discovers its bug genuinely needs a global mutation **of the live runtime** (not one it can stage inside an isolated in-process harness) sets `runtime_exclusive: true` on the issue and leaves it `suspected`; the next query re-classifies it into the exclusive lane.
 
-**LOOP EXIT:** `scripts/query-issues.sh suspected {{SEVERITIES}}` returns empty output **and** no poc-writer is in flight.
+**LOOP EXIT:** `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh suspected {{SEVERITIES}}` returns empty output **and** no poc-writer is in flight.
 
 **VERIFY** (after the loop exits):
 
-- [ ] `scripts/query-issues.sh suspected {{SEVERITIES}}` is empty — no issue of a selected severity has `status: suspected`.
+- [ ] `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh suspected {{SEVERITIES}}` is empty — no issue of a selected severity has `status: suspected`.
 - [ ] Every issue in `{{SEVERITIES}}` that was suspected now has `status: reproduced` (still in its severity subdir) or `status: can't-reproduce` (moved under `.qa/issues/invalid/`).
 - [ ] For every issue with `status: reproduced`, the `poc:` field **MUST** point to a test file in the **project's codebase** (not under `.qa/`) and the POC section **MUST** show `Test status: GREEN (passing)`.
 
@@ -411,7 +426,7 @@ Each reproduced bug is assessed by a **three-agent debate that you, the orchestr
 
 Process reproduced issues in **foreground batches of up to 3 issues**. Within a batch, every issue runs both debate stages together: first all the adversary pairs in parallel, then all the arbiters in parallel. All agents run in the **foreground** (never `run_in_background`). The hard ceiling per batch is therefore ≤ 6 adversaries (the debate phase) then ≤ 3 assessors (the arbiter phase); never exceed 3 issues per batch.
 
-1. You **MUST** run `scripts/query-issues.sh reproduced {{SEVERITIES}}` from the project root (reusing `{{SEVERITIES}}` from Step 4). Each line of stdout is a `status: reproduced` issue path. If the output is empty → **LOOP EXIT**.
+1. You **MUST** run `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh reproduced {{SEVERITIES}}` from the project root (reusing `{{SEVERITIES}}` from Step 4). Each line of stdout is a `status: reproduced` issue path. If the output is empty → **LOOP EXIT**.
 2. **Concurrency contract** (uphold every rule):
    - **INVARIANT** — at most 3 issues per batch; the debate phase runs all of a batch's adversaries in the foreground, the arbiter phase runs all of a batch's assessors in the foreground.
    - **All agents run in the FOREGROUND** — never pass `run_in_background: true`.
@@ -427,6 +442,7 @@ Process reproduced issues in **foreground batches of up to 3 issues**. Within a 
 ```
 The issue is {{ISSUE_PATH_FROM_QUERY}}
 Write your report to {{ROLE_REPORT_PATH}}
+Plugin root: {{QA_PLUGIN_ROOT}}
 
 Scope: {{SCOPE}}
 
@@ -446,6 +462,7 @@ For test isolation (your sibling adversary and other issues' debates share this 
 
 ```
 The issue is {{ISSUE_PATH_FROM_QUERY}}
+Plugin root: {{QA_PLUGIN_ROOT}}
 
 Adversary reports (read BOTH):
 - skeptic: .qa/tmp/assessment/{{ISSUE_STEM}}.skeptic.md
@@ -467,11 +484,11 @@ For test isolation (other issues' debates may share this runtime): derive every 
 
 Where `{{ROLE_REPORT_PATH}}` is the skeptic/advocate path above and `{{ISSUE_STEM}}` is the issue filename without `.md`.
 
-**LOOP EXIT:** `scripts/query-issues.sh reproduced {{SEVERITIES}}` returns empty output (checked between batches, when nothing is in flight).
+**LOOP EXIT:** `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh reproduced {{SEVERITIES}}` returns empty output (checked between batches, when nothing is in flight).
 
 **VERIFY** (after the loop exits):
 
-- [ ] `scripts/query-issues.sh reproduced {{SEVERITIES}}` is empty — no issue of a selected severity has `status: reproduced`.
+- [ ] `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh reproduced {{SEVERITIES}}` is empty — no issue of a selected severity has `status: reproduced`.
 - [ ] Every issue of a selected severity that was reproduced now has `status: known`, `status: confirmed`, `status: challenged`, or `status: out-of-scope`.
 
 ### Post-loop infrastructure shutdown
@@ -490,9 +507,9 @@ This step has two phases: **VERIFY** completeness across all issues, then **REPO
 
 ### Phase A — Verify
 
-1. You **MUST** run `scripts/query-issues.sh --counts` and record the summary.
-2. You **MUST** run `scripts/query-issues.sh suspected` and `scripts/query-issues.sh reproduced`.
-3. You **MUST** run `scripts/query-issues.sh confirmed` and, for each returned path, read the file to check the `poc:` field.
+1. You **MUST** run `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh --counts` and record the summary.
+2. You **MUST** run `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh suspected` and `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh reproduced`.
+3. You **MUST** run `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh confirmed` and, for each returned path, read the file to check the `poc:` field.
 4. **Lost-finding reconciliation.** A multi-session run on a repo that is `git pull`/`checkout`-updated between sessions can drop an already-`confirmed`/`known` issue file while its `@qa-review: issue` annotations (and `.qa/targets.md` references) survive — a confirmed finding silently evaporates from the deliverable. Detect orphans:
    - Collect every `bug-<unix-ms>-<slug>` id recorded as `status: confirmed` or `status: known` anywhere the run persisted it: `grep -rhoE "bug-[0-9]{13}-[a-z0-9-]+\.md \| .* status: (confirmed|known)" {{SCOPE}} .qa/targets.md 2>/dev/null`, take the unique ids.
    - For **each** such id, verify a live issue file exists (`.qa/issues/**/<id>.md`) **or** the id is represented in the current report (a re-filed successor covering the same finding, or an explicit disposition).
@@ -500,8 +517,8 @@ This step has two phases: **VERIFY** completeness across all issues, then **REPO
 
 **VERIFY**:
 
-- [ ] `scripts/query-issues.sh suspected` output is empty. `suspected` is an intermediate status — it **MUST NOT** appear at this point.
-- [ ] `scripts/query-issues.sh reproduced` output is empty. `reproduced` is an intermediate status — it **MUST NOT** appear at this point.
+- [ ] `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh suspected` output is empty. `suspected` is an intermediate status — it **MUST NOT** appear at this point.
+- [ ] `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh reproduced` output is empty. `reproduced` is an intermediate status — it **MUST NOT** appear at this point.
 - [ ] Allowed final statuses are exactly: `can't-reproduce`, `known`, `confirmed`, `challenged`, `out-of-scope`. Any other status is an error.
 - [ ] Every issue with `status: confirmed` has a non-empty `poc:` field pointing to a test file in the project's codebase.
 - [ ] **No orphaned confirmed/known finding.** Every id from step 4 has a live issue file, a report successor, or a written `superseded-by`/`still-open` disposition. An undispositioned orphan **STOPS** the run — report the id(s) and the annotations that reference them.
@@ -513,7 +530,7 @@ This step has two phases: **VERIFY** completeness across all issues, then **REPO
 Only enter this phase if every VERIFY condition above passed. You **MUST** tell the user:
 
 - **Coverage**: how many targets reviewed, how many source files annotated.
-- **Issues found**: total count (from `scripts/query-issues.sh --counts`).
+- **Issues found**: total count (from `${CLAUDE_PLUGIN_ROOT}/skills/find-bugs/scripts/query-issues.sh --counts`).
 - **Breakdown by final status**:
   - `confirmed` — real, verified bugs reaching in-scope behavior (list each with severity, likelihood, title, file, and POC link)
   - `known` — real but already known issues (documented, audit-reported, or already fixed)

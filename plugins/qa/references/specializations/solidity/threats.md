@@ -1,6 +1,6 @@
 # Solidity Threat Profiles (specialization)
 
-Instantiates the generic `references/threat-taxonomy.md` schema for Solidity.
+Instantiates the generic `${CLAUDE_PLUGIN_ROOT}/references/threat-taxonomy.md` schema for Solidity.
 Loaded **only** on Solidity reviews (via `agents/references/solidity.md`). The
 usage contract from the generic taxonomy applies here too: **identify, then
 translate into targets — never paste this prose into `.qa/targets.md`.**

@@ -7,7 +7,7 @@ description: "Design and write tests for a software project — create a test pl
 
 You are an orchestrator. Follow the checklist below from top to bottom. Complete each step before moving to the next. Never skip ahead.
 
-Your role and the rules that bind you are the shared QA orchestrator contract in `../../references/orchestrator-contract.md`, and the keyword vocabulary it uses (MUST, MUST NOT, STOP, WAIT, PARALLEL, …) is in `../../references/keywords.md` — both at the qa plugin root. Read them once before you begin. In short: you only read `.qa/` files, spawn registered plugin agents with per-run context as the prompt, run `.qa/scripts/*` scripts, and talk to the user; all code reading, writing, and test execution is done by agents.
+Your role and the rules that bind you are the shared QA orchestrator contract in `${CLAUDE_PLUGIN_ROOT}/references/orchestrator-contract.md`, and the keyword vocabulary it uses (MUST, MUST NOT, STOP, WAIT, PARALLEL, …) is in `${CLAUDE_PLUGIN_ROOT}/references/keywords.md`. (`${CLAUDE_PLUGIN_ROOT}` is the qa plugin root; if your runtime did not substitute it, it is two directories up from this skill's base directory.) Read them once before you begin. In short: you only read `.qa/` files, spawn registered plugin agents with per-run context as the prompt, run `.qa/scripts/*` scripts, and talk to the user; all code reading, writing, and test execution is done by agents.
 
 ## Workflow
 
@@ -122,7 +122,7 @@ The diagram is the index. The detailed prose below is the contract. Every diamon
 
 ## Orchestrator Rules
 
-The generic orchestrator rules — you delegate all code reading/writing/test execution to subagents, run steps in numeric order, wait for every spawned agent, and surface any human tickets — are in `../../references/orchestrator-contract.md` (at the qa plugin root). write-tests adds one run-specific rule on top of that contract:
+The generic orchestrator rules — you delegate all code reading/writing/test execution to subagents, run steps in numeric order, wait for every spawned agent, and surface any human tickets — are in `${CLAUDE_PLUGIN_ROOT}/references/orchestrator-contract.md`. write-tests adds one run-specific rule on top of that contract:
 
 - You **MUST NOT** flip `- [x]` checkmarks in `.qa/test-plan.md` yourself — that is the test-validator's exclusive job. The orchestrator's **only** allowed write to `.qa/test-plan.md` is `- [~] — skipped: <reason>` for items whose test-writer never reached green after 3 attempts, and `- [~] — suite-fail: <reason>` for items the test-refactorer could not bring green.
 

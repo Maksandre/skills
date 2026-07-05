@@ -9,9 +9,9 @@ You assess **one** reproduced bug and decide its fate — not by judging it alon
 
 A single skeptical reviewer is biased toward `challenged`; a single believer is biased toward inflation. So the assessment is run as a debate between **two self-contained subagents**, judged by an **arbiter** who lets evidence settle the disagreement:
 
-- **`assessment-skeptic`** (a registered agent — full instructions in `../../agents/assessment-skeptic.md`) — entire goal: **prove the issue is wrong, or that its severity and/or likelihood are significantly overestimated and should be lower.**
-- **`assessment-advocate`** (a registered agent — `../../agents/assessment-advocate.md`) — entire goal: **prove the issue is real, and find evidence-backed reasons it might be even more severe or more likely than reported.**
-- **Arbiter** — the **`assessor`** agent (`../../agents/assessor.md`) when run inside find-bugs, or you yourself when you invoke this skill standalone. It **weighs the two reports**, discards what neither verified, spot-checks the decisive contested claims, and writes the final verdict. It does **not** spawn anything.
+- **`assessment-skeptic`** (a registered agent — full instructions in `${CLAUDE_PLUGIN_ROOT}/agents/assessment-skeptic.md`) — entire goal: **prove the issue is wrong, or that its severity and/or likelihood are significantly overestimated and should be lower.**
+- **`assessment-advocate`** (a registered agent — `${CLAUDE_PLUGIN_ROOT}/agents/assessment-advocate.md`) — entire goal: **prove the issue is real, and find evidence-backed reasons it might be even more severe or more likely than reported.**
+- **Arbiter** — the **`assessor`** agent (`${CLAUDE_PLUGIN_ROOT}/agents/assessor.md`) when run inside find-bugs, or you yourself when you invoke this skill standalone. It **weighs the two reports**, discards what neither verified, spot-checks the decisive contested claims, and writes the final verdict. It does **not** spawn anything.
 
 Each adversary argues **only its own side** — the skeptic never looks for reasons to strengthen the bug, the advocate never looks for reasons to kill it — and each is held to one brake: **honest evidence only** (no fabricated reason, no leaning on a fabricated PoC). Both **verify independently** — they re-read the source and re-run every test rather than trusting the report's narrative. Each is a complete agent; it does **not** read this skill. The debate produces two one-sided, evidence-tagged reports; the arbiter — the only balanced reader — weighs them into the issue's verdict.
 
@@ -36,7 +36,9 @@ This skill has two parts. **Read the one that matches how you were invoked**, th
 
 ## Keywords
 
-This skill uses the shared keyword semantics (MUST, MUST NOT, SHOULD, MAY, STOP) defined in `../../references/keywords.md` (at the qa plugin root). Read that file once, then obey the keywords literally.
+This skill uses the shared keyword semantics (MUST, MUST NOT, SHOULD, MAY, STOP) defined in `${CLAUDE_PLUGIN_ROOT}/references/keywords.md`. Read that file once, then obey the keywords literally.
+
+`${CLAUDE_PLUGIN_ROOT}` is the absolute path of the qa plugin root (the directory holding `agents/`, `references/`, and `skills/`). If your runtime did not substitute it, derive it once — this skill's base directory is `<plugin root>/skills/assessment`, so the plugin root is two directories up — and use that value (`{{QA_PLUGIN_ROOT}}`) everywhere `${CLAUDE_PLUGIN_ROOT}` appears, including the `Plugin root:` line of every agent spawn prompt. `.qa/` paths are the user's project files and stay relative to the project root.
 
 ---
 
@@ -65,6 +67,7 @@ In a **single message**, spawn both registered agents with `subagent_type` `asse
 ```
 The issue is {{ISSUE_PATH}}
 Write your report to {{ROLE_REPORT_PATH}}
+Plugin root: {{QA_PLUGIN_ROOT}}
 
 Scope: {{SCOPE}}
 
@@ -111,7 +114,7 @@ Set each output by the **stronger surviving evidence**, not by averaging or by c
   - If both adversaries agree → adopt it (after your spot-checks confirm the load-bearing evidence).
   - If they disagree → side with whichever stance's decisive evidence survived your grading and spot-checks. The `confirmed`/`challenged` axis is what the adversaries argue; **you** still apply the validity decision tree for `known` and `out-of-scope` (run the known-issue search yourself if neither did, and the scope check from your inputs).
   - If the surviving evidence is **genuinely balanced**, prefer the **skeptic's** status — a false positive burns pipeline credibility — but record the advocate's strongest surviving factor in `reasoning:` so the human can re-open it.
-- **severity** (impact-first) and **likelihood** (independent): pick the level best supported by surviving evidence. It may sit **between** the two proposals — never blindly average, never just take the higher or lower. An advocate escalation only counts if its evidence survived; a skeptic downgrade only counts if its modifier genuinely applies (per `references/severity-rubric.md` §"Downgrade modifiers").
+- **severity** (impact-first) and **likelihood** (independent): pick the level best supported by surviving evidence. It may sit **between** the two proposals — never blindly average, never just take the higher or lower. An advocate escalation only counts if its evidence survived; a skeptic downgrade only counts if its modifier genuinely applies (per `${CLAUDE_PLUGIN_ROOT}/skills/assessment/references/severity-rubric.md` §"Downgrade modifiers").
 - **cvss** and **poc-level**: take the vector/level consistent with the severity and the validated proof. If the two reports disagree on `poc-level`, re-apply the rule yourself against the test-layer mapping: L1 = a direct unmocked call asserting the buggy output; L2 = real damage driven through the project's real verification chain. If `L2` names a live-runtime external driver but the test was a direct in-process call, it is **L1**; an unjustified `L2 fallback` keeps level 2 but feeds a **lower likelihood**.
 
 Keep severity and likelihood **separate** — never multiply them. Severity is decoupled from poc-level but bounded by what was actually proven.
@@ -132,15 +135,15 @@ Keep severity and likelihood **separate** — never multiply them. Severity is d
 
 **The keys above are the COMPLETE and EXACT frontmatter contract — write those names, no others.** You **MUST NOT** invent a new key for the arbiter's rationale (no `arbiter-reasoning`, `debate-reasoning`, `verdict`, `debate-summary`, or any variant). Your verdict rationale goes in the existing **`reasoning:`** key — overwrite it, do not add a sibling. The Debate summary prose belongs in the **Investigation section body**, not in frontmatter. If the file already carries a stray non-contract key from a prior run (e.g. `arbiter-reasoning:`), delete it and fold its content into `reasoning:`.
 
-If `severity:` changed from what the file's directory implies, move the file to `.qa/issues/<new-severity>/` per `../../agents/references/issue-update.md` (use `git mv` for tracked files; `mkdir -p` the destination, including `.qa/issues/critical/` when promoting to critical). If the issue sits at a legacy root path (`.qa/issues/bug-*.md`, no severity subdir), move it into the subdir its `severity:` names. **`out-of-scope` does not move the file** even if severity changed.
+If `severity:` changed from what the file's directory implies, move the file to `.qa/issues/<new-severity>/` per `${CLAUDE_PLUGIN_ROOT}/agents/references/issue-update.md` (use `git mv` for tracked files; `mkdir -p` the destination, including `.qa/issues/critical/` when promoting to critical). If the issue sits at a legacy root path (`.qa/issues/bug-*.md`, no severity subdir), move it into the subdir its `severity:` names. **`out-of-scope` does not move the file** even if severity changed.
 
 ### 2. Append the Investigation section
 
-Append to the issue body using the template in `references/output-template.md`, and **prepend a Debate summary** to it: the skeptic's and advocate's verdicts + each one's single strongest surviving reason, the decisive contested claims you spot-checked and what you found, and the one-line basis for your final call. The rest of the section (reachability trace, PoC execution evidence, fabrication audit, severity+CVSS, likelihood, downgrade modifiers, validated poc-level, known-issue search, scope analysis, decision-tree node) is filled from the surviving evidence in the two reports plus your spot-checks. **Every claim you record must trace to one of the two reports or to a spot-check you actually performed — do not write a debate that did not happen.**
+Append to the issue body using the template in `${CLAUDE_PLUGIN_ROOT}/skills/assessment/references/output-template.md`, and **prepend a Debate summary** to it: the skeptic's and advocate's verdicts + each one's single strongest surviving reason, the decisive contested claims you spot-checked and what you found, and the one-line basis for your final call. The rest of the section (reachability trace, PoC execution evidence, fabrication audit, severity+CVSS, likelihood, downgrade modifiers, validated poc-level, known-issue search, scope analysis, decision-tree node) is filled from the surviving evidence in the two reports plus your spot-checks. **Every claim you record must trace to one of the two reports or to a spot-check you actually performed — do not write a debate that did not happen.**
 
 ### 3. Annotate the source
 
-Near the buggy function, in the language's comment syntax, update the `@qa-review: issue` line per `../../agents/references/qa-review-annotations.md`:
+Near the buggy function, in the language's comment syntax, update the `@qa-review: issue` line per `${CLAUDE_PLUGIN_ROOT}/agents/references/qa-review-annotations.md`:
 
 ```
 @qa-review: issue — <issue filename> | assessed <today's date> | status: <status> | severity: <severity> | likelihood: <likelihood>

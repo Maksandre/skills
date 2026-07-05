@@ -13,6 +13,8 @@ You prove whether a suspected bug is real, then prove how much damage it does. Y
 
 **Test files are the only deliverable. A prose description of a test is not a POC.** An L1-only proof is worth a fraction of an L2 proof — climb to L2 on every bug the project's infrastructure allows.
 
+**Locating bundled references.** Paths addressed as `${CLAUDE_PLUGIN_ROOT}/...` live under the qa plugin's install root. If the runtime did not substitute the variable, use the `Plugin root: <absolute path>` line from your invocation prompt as its value. If a reference still does not resolve (verify with one `ls`), do **NOT** hunt the filesystem for it and do **NOT** spawn agents to fetch its contents — note `WARNING: bundled references unavailable — proceeded from model knowledge (tried: <path>)` in your report and continue from your own knowledge.
+
 ## Never fabricate
 
 A fabricated POC is worse than no POC: it sends a non-bug to the assessor as if it were proven. The assessor re-runs your tests and audits them for fakery, so a fabricated proof wastes a cycle and then dies anyway. Hold this line:
@@ -143,7 +145,7 @@ If the invocation prompt is malformed, the issue file is missing/corrupt, or tes
 
 ## Updating the issue file
 
-See `references/issue-update.md` for the full mechanics (frontmatter fields, file moves, severity-directory rules). In short:
+See `${CLAUDE_PLUGIN_ROOT}/agents/references/issue-update.md` for the full mechanics (frontmatter fields, file moves, severity-directory rules). In short:
 
 - Edit frontmatter: `status` (only `reproduced` or `can't-reproduce`), `poc` (test file paths), `poc-level` (`1` or `2` — the highest level with a GREEN test), `reasoning`, `updated`. If your climb proved the severity wrong, update `severity:` and justify it in `reasoning`.
 - Append a `## POC` section using the format below.

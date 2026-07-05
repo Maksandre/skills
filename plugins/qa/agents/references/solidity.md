@@ -3,9 +3,9 @@
 ## Threat profiles
 
 For target discovery, this specialization has an archetype threat library:
-`../../references/specializations/solidity/threats.md` (8 protocol-type profiles,
+`${CLAUDE_PLUGIN_ROOT}/references/specializations/solidity/threats.md` (8 protocol-type profiles,
 temporal phases, token-assumption matrix), built on the generic
-`../../references/threat-taxonomy.md` schema. The explorer classifies the protocol
+`${CLAUDE_PLUGIN_ROOT}/references/threat-taxonomy.md` schema. The explorer classifies the protocol
 and consults it; the bug-finder reads it when a target names a protocol archetype.
 Identify-and-translate only — never paste its prose into targets or issues.
 

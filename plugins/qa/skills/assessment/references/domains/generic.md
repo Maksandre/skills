@@ -67,7 +67,7 @@ If the answer to (2) reduces to "nobody gains anything meaningful" or to (4) red
 
 Real security property violated (auth bypass, data exposure, integrity corruption, injection with effect) **in a trust mode where the attacker can actually invoke the API** → at least Medium. Code-quality, missing defense-in-depth, theoretical-only, "incorrect vs. spec but no security/data consequence," or "real bug but trust-mode-bounded to the developer's own input" → **Low / QA**. A crash/DoS that is single-occurrence and self-healing, with no time-sensitive function affected, is not Medium on its own.
 
-For developer tooling (compilers, linters, formatters, language servers, SDKs), the full tier ladder lives in `../severity-rubric.md` §"Developer-tooling and library impact tiers" — read it before assigning Medium or above. Three rules summarize it:
+For developer tooling (compilers, linters, formatters, language servers, SDKs), the full tier ladder lives in `${CLAUDE_PLUGIN_ROOT}/skills/assessment/references/severity-rubric.md` §"Developer-tooling and library impact tiers" — read it before assigning Medium or above. Three rules summarize it:
 
 1. **Oracle parity divergence** on a rare pattern with no security consequence → **Low**.
 2. **Linter/formatter mutates source** on a rare valid pattern, visible in git diff, default tool not invoked on untrusted input → **Low** even when irreversibly corrupting the file.

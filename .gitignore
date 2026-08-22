@@ -1,0 +1,13 @@
+# Harness-local skill links: recreated by scripts/link-skills.sh, never committed.
+.claude/skills/
+.agents/skills/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Node
+node_modules/
+
+# macOS
+.DS_Store

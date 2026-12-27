@@ -1,0 +1,4 @@
+interface:
+  display_name: "Experiment-Driven Development"
+  short_description: "Develop and verify solutions through experiments"
+  default_prompt: "Use $experiment-driven-development to agree on success criteria and time limits, then implement and test competing approaches."

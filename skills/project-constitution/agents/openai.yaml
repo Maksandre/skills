@@ -1,0 +1,4 @@
+interface:
+  display_name: "Project Constitution"
+  short_description: "Create or edit a constitution with operator review"
+  default_prompt: "Use $project-constitution to create or edit constitution.md, check its AGENTS.md link, then ask me to review the draft or amendments."
